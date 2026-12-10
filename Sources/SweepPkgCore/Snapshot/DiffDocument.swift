@@ -43,6 +43,14 @@ public struct DiffSummary: Encodable, Equatable, Sendable {
     public let incomparable: Int
 }
 
+public struct DependencyChange: Codable, Equatable, Sendable {
+    public let provider: String
+    public let environment: String?
+    public let name: String
+    public let added: [String]
+    public let removed: [String]
+}
+
 public struct DiffDocument: Encodable, Equatable, Sendable {
     public let schemaVersion = SweepPkgSchema.currentVersion
     public let kind = "diff"
@@ -53,4 +61,20 @@ public struct DiffDocument: Encodable, Equatable, Sendable {
     public let summary: DiffSummary
     public let changes: [PackageChange]
     public let incomparable: [IncomparableProvider]
+    public let dependencyChanges: [DependencyChange]?
+
+    init(
+        generatedAt: String, tool: ToolInfo, before: SnapshotReference, after: SnapshotReference,
+        summary: DiffSummary, changes: [PackageChange], incomparable: [IncomparableProvider],
+        dependencyChanges: [DependencyChange]? = nil
+    ) {
+        self.generatedAt = generatedAt
+        self.tool = tool
+        self.before = before
+        self.after = after
+        self.summary = summary
+        self.changes = changes
+        self.incomparable = incomparable
+        self.dependencyChanges = dependencyChanges?.isEmpty == true ? nil : dependencyChanges
+    }
 }

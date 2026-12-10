@@ -48,6 +48,27 @@ struct SnapshotStoreTests {
         }
     }
 
+    @Test func dependencyMetadataRoundTripsKnownEmptyAndMissingValuesPerInstance() throws {
+        let packages = (1...3).map { Package(name: "demo", version: String($0), providerID: "pip") }
+        let metadata = DependencyCollectionResult(byInstanceId: [
+            packages[0].analysisKey: .init(directDependencies: ["z", "a"]),
+            packages[1].analysisKey: .init(directDependencies: [])
+        ])
+        let scan = PackageScanResult(providerID: "pip", displayName: "Python", status: .ok, packages: packages)
+        let snapshot = SnapshotDocument(scope: ["pip"], providers: [.init(scan, dependencies: metadata)])
+        try withFile { url in
+            try SnapshotStore.save(snapshot, to: url)
+            let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            let provider = try #require((json["providers"] as? [[String: Any]])?.first)
+            let rows = try #require(provider["packages"] as? [[String: Any]])
+            #expect(rows.count == 3)
+            #expect(rows[0]["dependencies"] as? [String] == ["a", "z"])
+            #expect(rows[1]["dependencies"] as? [String] == [])
+            #expect(rows[2]["dependencies"] == nil)
+            #expect(try SnapshotStore.load(from: url) == snapshot)
+        }
+    }
+
     @Test func failedRenamePreservesDestinationAndCleansTempFile() throws {
         try withFile { url in
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)

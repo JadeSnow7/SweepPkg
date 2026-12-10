@@ -166,14 +166,50 @@ struct SnapshotDifferTests {
         )
     }
 
-    private func v2(_ environments: [EnvironmentScanResult]) -> SnapshotDocument {
+    private func v2(_ environments: [EnvironmentScanResult], dependencies: [String: [String]] = [:]) -> SnapshotDocument {
         let successful = environments.filter { $0.status == .ok }
         let provider = ProviderScanRecord(PackageScanResult(
             providerID: "pip", displayName: "pip", status: successful.isEmpty ? .failed("all failed") : .ok,
             packages: successful.flatMap(\.packages), isComplete: environments.allSatisfy { $0.status == .ok && $0.isComplete },
             executablePath: environments.first?.executablePath, environments: environments
-        ))
+        ), dependencies: .init(byInstanceId: dependencies.mapValues { .init(directDependencies: $0) }))
         return SnapshotDocument(scope: ["pip"], providers: [provider])
+    }
+
+    @Test func dependencyChangesUseCollectedVersionUnionWithinEachComparableEnvironment() throws {
+        let b = env("B", ["1", "2", "3"])
+        let a = env("A", ["1"])
+        let newA = env("A", ["2"])
+        let excluded = env("X", ["1"])
+        let before = v2([b, a, excluded], dependencies: [
+            b.packages[0].analysisKey: ["kept", "z", "a"], b.packages[1].analysisKey: ["z", "second"],
+            a.packages[0].analysisKey: [], excluded.packages[0].analysisKey: ["old"]
+        ])
+        let after = v2([newA, b, env("X", ["1"], complete: false)], dependencies: [
+            b.packages[1].analysisKey: ["added", "kept"], b.packages[2].analysisKey: ["second", "another"],
+            newA.packages[0].analysisKey: ["z"], excluded.packages[0].analysisKey: []
+        ])
+        let result = diff(before, after)
+        let changes = try #require(result.dependencyChanges)
+        #expect(changes.map(\.provider) == ["pip", "pip"] && changes.map(\.name) == ["demo", "demo"])
+        #expect(changes.map(\.environment) == ["B", "A"])
+        #expect(changes.map(\.added) == [["added", "another"], ["z"]])
+        #expect(changes.map(\.removed) == [["a", "z"], []])
+        #expect(result.changes.map(\.environment) == ["A"] && result.summary.changed == 1)
+        #expect(result.incomparable.map(\.environment) == ["X"])
+    }
+
+    @Test func equalAndUncollectedDependenciesAreOmittedInBothDirections() throws {
+        let environment = env("A", ["1"])
+        let collected = v2([environment], dependencies: [environment.packages[0].analysisKey: ["helper"]])
+        let legacy = try v1([scan("pip", [("demo", "1")], executable: "/A/python")])
+        for other in [collected, v2([environment]), legacy] {
+            for result in [diff(collected, other), diff(other, collected)] {
+                #expect(result.incomparable.isEmpty && result.dependencyChanges == nil)
+                let json = try #require(JSONSerialization.jsonObject(with: SweepPkgJSON.encode(result)) as? [String: Any])
+                #expect(json["dependencyChanges"] == nil)
+            }
+        }
     }
 
     @Test func v2IsolatesVersionSetsAndFailuresByEnvironment() {

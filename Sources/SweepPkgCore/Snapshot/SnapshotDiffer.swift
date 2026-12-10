@@ -39,12 +39,13 @@ public enum SnapshotDiffer {
                 added: changes.count { $0.kind == .added }, removed: changes.count { $0.kind == .removed },
                 changed: changes.count { $0.kind == .changed }, incomparable: incomparable.count
             ),
-            changes: changes, incomparable: incomparable
+            changes: changes, incomparable: incomparable, dependencyChanges: result.dependencyChanges
         )
     }
 
     private struct Comparison {
         var changes = [PackageChange]()
+        var dependencyChanges = [DependencyChange]()
         var incomparable = [IncomparableProvider]()
 
         mutating func compare(
@@ -69,7 +70,7 @@ public enum SnapshotDiffer {
                 if old.executablePath != new.executablePath {
                     incomparable.append(pathChange(id, before: old.executablePath, after: new.executablePath))
                 } else {
-                    changes += packageChanges(id, before: old.packages, after: new.packages)
+                    comparePackages(id, before: old.packages, after: new.packages)
                 }
             case let (left?, right?):
                 if let issue = scanProblem(id, before: left.isEmpty ? old : nil, after: right.isEmpty ? new : nil) {
@@ -106,7 +107,7 @@ public enum SnapshotDiffer {
                 } else if before.executablePath != after.executablePath {
                     incomparable.append(pathChange(id, environment: env.id, before: before.executablePath, after: after.executablePath))
                 } else {
-                    changes += packageChanges(
+                    comparePackages(
                         id, environment: env.id, before: oldPackages[env.id] ?? [], after: newPackages[env.id] ?? []
                     )
                 }
@@ -140,12 +141,47 @@ public enum SnapshotDiffer {
                     incomparable.append(issue)
                 } else {
                     let packages = modern.packages.filter { $0.environmentId == env.id }
-                    changes += packageChanges(
+                    comparePackages(
                         id, environment: env.id, before: legacyFirst ? legacy.packages : packages,
                         after: legacyFirst ? packages : legacy.packages
                     )
                 }
             }
+        }
+
+        private mutating func comparePackages(
+            _ id: String, environment: String? = nil, before: [PackageRecord], after: [PackageRecord]
+        ) {
+            let old = Dictionary(grouping: before, by: \.name)
+            let new = Dictionary(grouping: after, by: \.name)
+            let names = Set(old.keys).union(new.keys).sorted { ($0.lowercased(), $0) < ($1.lowercased(), $1) }
+            for name in names {
+                let previous = old[name] ?? []
+                let current = new[name] ?? []
+                let oldVersions = Set(previous.map(\.version))
+                let newVersions = Set(current.map(\.version))
+                if oldVersions != newVersions {
+                    let kind: PackageChange.Kind
+                    if previous.isEmpty { kind = .added }
+                    else if current.isEmpty { kind = .removed }
+                    else { kind = .changed }
+                    changes.append(.init(
+                        kind: kind, provider: id, environment: environment, name: name,
+                        before: oldVersions.sorted(), after: newVersions.sorted()
+                    ))
+                }
+                guard let beforeDeps = collectedDependencies(previous),
+                      let afterDeps = collectedDependencies(current), beforeDeps != afterDeps else { continue }
+                dependencyChanges.append(.init(
+                    provider: id, environment: environment, name: name,
+                    added: afterDeps.subtracting(beforeDeps).sorted(), removed: beforeDeps.subtracting(afterDeps).sorted()
+                ))
+            }
+        }
+
+        private func collectedDependencies(_ records: [PackageRecord]) -> Set<String>? {
+            let collected = records.compactMap(\.dependencies)
+            return collected.isEmpty ? nil : Set(collected.joined())
         }
     }
 
@@ -182,34 +218,6 @@ public enum SnapshotDiffer {
             .init(provider: id, environment: environment, reason: reason, side: .after, detail: after)
         case (nil, nil):
             preconditionFailure("A reported scan problem must affect at least one side")
-        }
-    }
-
-    private static func versionsByName(_ packages: [PackageRecord]) -> [String: Set<String>] {
-        var versions = [String: Set<String>]()
-        for package in packages {
-            versions[package.name, default: []].insert(package.version)
-        }
-        return versions
-    }
-
-    private static func packageChanges(
-        _ id: String, environment: String? = nil, before: [PackageRecord], after: [PackageRecord]
-    ) -> [PackageChange] {
-        let old = versionsByName(before)
-        let new = versionsByName(after)
-        let names = Set(old.keys).union(new.keys).sorted { ($0.lowercased(), $0) < ($1.lowercased(), $1) }
-        return names.compactMap { name in
-            let previous = old[name] ?? []
-            let current = new[name] ?? []
-            guard previous != current else { return nil }
-            let kind: PackageChange.Kind
-            if previous.isEmpty { kind = .added }
-            else if current.isEmpty { kind = .removed }
-            else { kind = .changed }
-            return PackageChange(
-                kind: kind, provider: id, environment: environment, name: name, before: previous.sorted(), after: current.sorted()
-            )
         }
     }
 }

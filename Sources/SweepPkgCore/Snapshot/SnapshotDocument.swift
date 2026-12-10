@@ -70,10 +70,12 @@ public struct PackageRecord: Codable, Equatable, Sendable {
     public let environmentId: String?
     public let fingerprint: String?
     public let instanceId: String?
+    public let dependencies: [String]?
 
     public init(
         name: String, version: String, installPath: String? = nil,
-        environmentId: String? = nil, fingerprint: String? = nil, instanceId: String? = nil
+        environmentId: String? = nil, fingerprint: String? = nil, instanceId: String? = nil,
+        dependencies: [String]? = nil
     ) {
         self.name = name
         self.version = version
@@ -81,6 +83,7 @@ public struct PackageRecord: Codable, Equatable, Sendable {
         self.environmentId = environmentId
         self.fingerprint = fingerprint
         self.instanceId = instanceId
+        self.dependencies = dependencies
     }
 
     fileprivate static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
@@ -145,6 +148,10 @@ public struct ProviderScanRecord: Codable, Equatable, Sendable {
     }
 
     public init(_ result: PackageScanResult) {
+        self.init(result, dependencies: nil)
+    }
+
+    public init(_ result: PackageScanResult, dependencies: DependencyCollectionResult? = nil) {
         id = result.providerID
         displayName = result.displayName
         warning = result.warning
@@ -156,7 +163,8 @@ public struct ProviderScanRecord: Codable, Equatable, Sendable {
         packages = status == .ok ? result.packages.map {
             PackageRecord(
                 name: $0.name, version: $0.version, installPath: $0.installPath,
-                environmentId: $0.environmentId, fingerprint: $0.fingerprint, instanceId: $0.instanceId
+                environmentId: $0.environmentId, fingerprint: $0.fingerprint, instanceId: $0.instanceId,
+                dependencies: dependencies?.byInstanceId[$0.analysisKey]?.directDependencies
             )
         }.sorted(by: PackageRecord.precedes) : []
     }

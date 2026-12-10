@@ -208,6 +208,61 @@ struct DependencyGraphTests {
         #expect(graph.removalImpact(of: "unknown") == nil && graph.exclusiveNodeIDs(for: "unknown").isEmpty)
     }
 
+    @Test func depsQueryEncodesResolvedNamesAndUnresolvedDeclarations() throws {
+        let packages = [
+            package("app", "gem", id: "app"), package("client", "gem", id: "client"),
+            package("lib", "gem", id: "lib"), package("base", "gem", id: "base1"),
+            package("base", "gem", version: "2", id: "base2"), package("runtime", "gem", id: "runtime")
+        ]
+        let graph = DependencyGraph(results: [scan("gem", packages)], metadata: .init(byInstanceId: [
+            "app": .init(directDependencies: ["client"]), "client": .init(directDependencies: ["lib"]),
+            "lib": .init(directDependencies: ["base", "missing"], installedOnRequest: false),
+            "base2": .init(directDependencies: ["runtime"])
+        ]))
+        let document = DepsDocument(graph: graph, query: "LIB", warnings: ["partial"], generatedAt: "now",
+                                    tool: ToolInfo(name: "fixture", version: "1"))
+        let json = try #require(JSONSerialization.jsonObject(with: SweepPkgJSON.encode(document)) as? [String: Any])
+        #expect(Set(json.keys) == ["schemaVersion", "kind", "generatedAt", "tool", "query", "summary", "warnings", "matches"])
+        #expect(json["schemaVersion"] as? Int == 2 && json["kind"] as? String == "deps")
+        #expect(json["generatedAt"] as? String == "now" && json["query"] as? String == "LIB")
+        #expect(json["tool"] as? [String: String] == ["name": "fixture", "version": "1"])
+        #expect(json["summary"] as? [String: Int] == ["totalPackages": 6, "totalEdges": 5, "leafCount": 1])
+        #expect(json["warnings"] as? [String] == ["partial"])
+        let rows = try #require(json["matches"] as? [[String: Any]])
+        let row = try #require(rows.first)
+        #expect(rows.count == 1 && row["instanceId"] as? String == "lib")
+        #expect(row["name"] as? String == "lib" && row["provider"] as? String == "gem" && row["version"] as? String == "1")
+        #expect(row["environment"] == nil && row["environmentLabel"] == nil)
+        #expect(row["installedOnRequest"] as? Bool == false && row["isSafeToRemove"] as? Bool == false)
+        #expect(row["directDependencies"] as? [String] == ["base"])
+        #expect(row["transitiveDependencies"] as? [String] == ["base", "runtime"])
+        #expect(row["unresolvedDependencies"] as? [String] == ["missing"])
+        #expect(row["directDependents"] as? [String] == ["client"])
+        #expect(row["transitiveDependents"] as? [String] == ["app", "client"])
+        #expect(DepsDocument(graph: graph, query: "BASE").matches?.map(\.instanceId) == ["base1", "base2"])
+        #expect(DepsDocument(graph: graph, query: "missing").matches == [])
+    }
+
+    @Test func depsLeavesEncodeOnlyTopLevelInstances() throws {
+        let packages = ["tool", "shared", "app"].map { package($0, "npm", env: "A", id: $0) }
+        let graph = DependencyGraph(results: [scan("npm", packages)], metadata: .init(byInstanceId: [
+            "app": .init(directDependencies: ["shared"], installedOnRequest: true),
+            "tool": .init(directDependencies: ["shared"])
+        ]))
+        let json = try #require(JSONSerialization.jsonObject(with: SweepPkgJSON.encode(DepsDocument(graph: graph))) as? [String: Any])
+        #expect(json["matches"] == nil && json["query"] == nil)
+        #expect(json["summary"] as? [String: Int] == ["totalPackages": 3, "totalEdges": 2, "leafCount": 2])
+        #expect(json["warnings"] as? [String] == [])
+        let leaves = try #require(json["leaves"] as? [[String: Any]])
+        #expect(leaves.compactMap { $0["instanceId"] as? String } == ["app", "tool"])
+        let first = try #require(leaves.first)
+        #expect(Set(first.keys) == ["provider", "environment", "environmentLabel", "name", "version", "instanceId",
+                                    "installedOnRequest", "directDependencies"])
+        #expect(first["environment"] as? String == "A" && first["environmentLabel"] as? String == "A")
+        #expect(first["directDependencies"] as? [String] == ["shared"])
+        #expect(first["installedOnRequest"] as? Bool == true && leaves.last?["installedOnRequest"] == nil)
+    }
+
     @Test func cyclesAndOutsideConsumersPropagateThroughTheWholeClosure() {
         let isolated = graph(["A": ["B"], "B": ["A"]])
         #expect(isolated.transitiveDependencies(of: "A").map(\.id) == ["B"])
