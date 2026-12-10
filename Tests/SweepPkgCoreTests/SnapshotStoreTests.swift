@@ -1,0 +1,177 @@
+import Foundation
+import SweepPkgCore
+import Testing
+
+struct SnapshotStoreTests {
+    private func withFile(_ test: (URL) throws -> Void) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        do {
+            try test(directory.appendingPathComponent("snapshot.json"))
+        } catch {
+            try FileManager.default.removeItem(at: directory)
+            throw error
+        }
+        try FileManager.default.removeItem(at: directory)
+    }
+
+    private func snapshot() -> SnapshotDocument {
+        let result = PackageScanResult(
+            providerID: "npm", displayName: "npm Global", status: .ok,
+            packages: [Package(name: "typescript", version: "5.7.2", providerID: "npm")],
+            scanDuration: 0.4127
+        )
+        return SnapshotDocument(generatedAt: "2026-12-10T08:00:00Z", scope: ["npm"], providers: [.init(result)])
+    }
+
+    @Test func roundTripReplacesFileWithoutChangingAnOpenReader() throws {
+        try withFile { url in
+            let original = snapshot()
+            let replacement = SnapshotDocument(scope: [], providers: [])
+            try SnapshotStore.save(original, to: url)
+            #expect(try SnapshotStore.load(from: url) == original)
+            let reader = try FileHandle(forReadingFrom: url)
+            try SnapshotStore.save(replacement, to: url)
+            #expect(try SnapshotStore.load(from: url) == replacement)
+            let oldBytes = try reader.readToEnd()
+            try reader.close()
+            #expect(oldBytes == (try SweepPkgJSON.encode(original)))
+            #expect(try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path) == ["snapshot.json"])
+        }
+    }
+
+    @Test func failedRenamePreservesDestinationAndCleansTempFile() throws {
+        try withFile { url in
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            let marker = url.appendingPathComponent("existing.txt")
+            try Data("original".utf8).write(to: marker)
+            #expect(throws: SnapshotError.self) { try SnapshotStore.save(snapshot(), to: url) }
+            #expect(try Data(contentsOf: marker) == Data("original".utf8))
+            #expect(try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path) == ["snapshot.json"])
+        }
+    }
+
+    @Test func schemaKeysOptionalFieldsAndForwardCompatibleRead() throws {
+        let document = snapshot()
+        let data = try SweepPkgJSON.encode(document)
+        #expect(try SweepPkgJSON.encode(document) == data)
+        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(json.keys) == ["schemaVersion", "kind", "generatedAt", "tool", "scope", "host", "providers"])
+        #expect(json["schemaVersion"] as? Int == 1)
+        #expect(json["kind"] as? String == "snapshot")
+        #expect(json["tool"] as? [String: String] == ["name": "sweep-pkg", "version": SweepPkgVersion.current])
+        var provider = try #require((json["providers"] as? [[String: Any]])?.first)
+        #expect(Set(provider.keys) == ["id", "displayName", "status", "complete", "scanDurationMs", "packages"])
+        #expect(provider["scanDurationMs"] as? Int == 413)
+        #expect(provider["packages"] as? [[String: String]] == [["name": "typescript", "version": "5.7.2"]])
+        json["futureField"] = true
+        provider["futureProviderField"] = ["enabled": false]
+        json["providers"] = [provider]
+        try withFile { url in
+            try JSONSerialization.data(withJSONObject: json).write(to: url)
+            #expect(try SnapshotStore.load(from: url) == document)
+        }
+    }
+
+    @Test func rejectsInvalidHeadersBeforeDecodingPayload() throws {
+        try withFile { url in
+            try Data(#"{"schemaVersion":99}"#.utf8).write(to: url)
+            #expect(throws: SnapshotError.unsupportedSchemaVersion(found: 99, supported: 1)) {
+                try SnapshotStore.load(from: url)
+            }
+            try Data(#"{"schemaVersion":1,"kind":"list"}"#.utf8).write(to: url)
+            #expect(throws: SnapshotError.unexpectedKind(found: "list")) { try SnapshotStore.load(from: url) }
+        }
+    }
+
+    @Test func reportsFileAndDecodingErrors() throws {
+        try withFile { url in
+            do {
+                _ = try SnapshotStore.load(from: url)
+                Issue.record("Expected an unreadable-file error")
+            } catch SnapshotError.cannotRead(let file, let detail) {
+                #expect(file == url.path && !detail.isEmpty)
+            }
+            try Data("{broken".utf8).write(to: url)
+            do {
+                _ = try SnapshotStore.load(from: url)
+                Issue.record("Expected an invalid-JSON error")
+            } catch SnapshotError.invalidDocument(let file, let detail) {
+                #expect(file == url.path && !detail.isEmpty)
+            }
+        }
+    }
+
+    @Test func hostAndTimestampContainOnlySpecifiedMetadata() throws {
+        let host = HostInfo.current()
+        let json = try #require(JSONSerialization.jsonObject(with: SweepPkgJSON.encode(host)) as? [String: String])
+        #expect(Set(json.keys) == ["os", "osVersion", "arch"])
+        #if os(macOS)
+        #expect(host.os == "macOS")
+        #elseif os(Linux)
+        #expect(host.os == "Linux")
+        #endif
+        #if arch(arm64)
+        #expect(host.arch == "arm64")
+        #elseif arch(x86_64)
+        #expect(host.arch == "x86_64")
+        #endif
+        #expect(!host.arch.isEmpty)
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        #expect(host.osVersion == "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)")
+        #expect(SweepPkgJSON.timestamp(Date(timeIntervalSince1970: 0)) == "1970-01-01T00:00:00Z")
+    }
+
+    @Test func scanConversionPreservesWarningsAndSortsByNameThenVersion() {
+        let names = [("z", "0"), ("alpha", "2"), ("Alpha", "2"), ("alpha", "10")]
+        let packages = names.map { Package(name: $0.0, version: $0.1, providerID: "pip", installPath: "/fixture") }
+        let record = ProviderScanRecord(PackageScanResult(
+            providerID: "pip", displayName: "Python", status: .ok, packages: packages, scanDuration: -1,
+            warning: "partial output", isComplete: false, executablePath: "/bin/python3"
+        ))
+        #expect(record.scanDurationMs == 0 && !record.complete)
+        #expect(record.warning == "partial output" && record.executablePath == "/bin/python3")
+        #expect(record.packages.map { "\($0.name) \($0.version)" } == ["alpha 10", "Alpha 2", "alpha 2", "z 0"])
+        #expect(record.packages.allSatisfy { $0.installPath == "/fixture" })
+        let failed = ProviderScanRecord(.failed(providerID: "pip", displayName: "Python", error: "timeout"))
+        #expect(failed.status == .failed && !failed.complete && failed.error == "timeout" && failed.packages.isEmpty)
+        let absent = ProviderScanRecord(.notInstalled(providerID: "pip", displayName: "Python"))
+        #expect(absent.status == .notInstalled && absent.complete && absent.packages.isEmpty)
+    }
+
+    @Test func cliDocumentsShareMetadataAndSearchRetainsProviderStatus() throws {
+        let ok = ProviderScanRecord(PackageScanResult(
+            providerID: "npm", displayName: "npm", status: .ok,
+            packages: ["typescript", "esbuild"].map { Package(name: $0, version: "1", providerID: "npm") }
+        ))
+        let absent = ProviderScanRecord(.notInstalled(providerID: "gem", displayName: "Ruby Gems"))
+        let failed = ProviderScanRecord(.failed(providerID: "pip", displayName: "Python", error: "timeout"))
+        let list = ListDocument(providers: [ok, absent, failed])
+        let search = SearchDocument(query: "ScRiPt", providers: list.providers)
+        #expect(search.providers.map(\.packages) == [[PackageRecord(name: "typescript", version: "1")], [], []])
+        #expect(search.providers.map(\.status) == [.ok, .notInstalled, .failed])
+        #expect(list.providers[0].packages.count == 2)
+        let listJSON = try #require(JSONSerialization.jsonObject(with: SweepPkgJSON.encode(list)) as? [String: Any])
+        let searchJSON = try #require(JSONSerialization.jsonObject(with: SweepPkgJSON.encode(search)) as? [String: Any])
+        let fields: Set<String> = ["schemaVersion", "kind", "generatedAt", "tool", "providers"]
+        #expect(Set(listJSON.keys) == fields && listJSON["kind"] as? String == "list")
+        #expect(Set(searchJSON.keys) == fields.union(["query"]) && searchJSON["kind"] as? String == "search")
+        #expect(searchJSON["query"] as? String == "ScRiPt")
+
+        struct FixtureProvider: PackageProvider {
+            let id = "gem"
+            let displayName = "Ruby Gems"
+            let iconName = "gem"
+            let executablePath: String?
+            func scan() async -> PackageScanResult { .notInstalled(providerID: id, displayName: displayName) }
+        }
+        let availability = ProvidersDocument(providers: [nil, "/usr/bin/gem"].map {
+            ProviderAvailability(FixtureProvider(executablePath: $0))
+        })
+        let json = try #require(JSONSerialization.jsonObject(with: SweepPkgJSON.encode(availability)) as? [String: Any])
+        #expect(Set(json.keys) == fields && json["kind"] as? String == "providers")
+        let rows = try #require(json["providers"] as? [[String: Any]])
+        #expect(Set(rows[0].keys) == ["id", "displayName", "available"] && rows[0]["available"] as? Bool == false)
+        #expect(rows[1]["available"] as? Bool == true && rows[1]["executablePath"] as? String == "/usr/bin/gem")
+    }
+}
