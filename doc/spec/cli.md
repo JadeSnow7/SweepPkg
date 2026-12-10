@@ -1,8 +1,8 @@
 # 规格：命令行接口
 
-- 状态：已实现
-- 适用阶段：M0 + M1
-- 相关：[json-output.md](json-output.md)、[snapshot-diff.md](snapshot-diff.md)、[providers.md](providers.md)
+- 状态：已确认（M2 演进中）
+- 适用阶段：M0 + M1 + M2
+- 相关：[json-output.md](json-output.md)、[snapshot-diff.md](snapshot-diff.md)、[providers.md](providers.md)、[analysis.md](analysis.md)
 
 ## 命令一览
 
@@ -11,8 +11,12 @@
 | `sweep-pkg providers` | 列出支持的包管理器，以及本机是否找得到对应工具 |
 | `sweep-pkg list` | 列出已安装的包（默认含多环境发现） |
 | `sweep-pkg search <关键词>` | 按包名查找 |
-| `sweep-pkg snapshot save <文件>` | 扫描并把结果保存为快照文件（v2 JSON） |
-| `sweep-pkg snapshot diff <旧快照> <新快照>` | 比较两份快照（支持 v2 与 v1 向后兼容） |
+| `sweep-pkg snapshot save <文件>` | 扫描并把结果保存为快照文件（v2 JSON，默认采集轻量依赖元数据） |
+| `sweep-pkg snapshot diff <旧快照> <新快照>` | 比较两份快照（含版本与依赖变化，支持 v1 向后兼容） |
+| `sweep-pkg deps [<包名>]` | 查看包的直接/传递依赖与删除影响，或列出顶层包摘要 |
+| `sweep-pkg duplicates` | 查找跨环境或跨包管理器重复安装的包 |
+| `sweep-pkg doctor` | 检查失效安装路径、悬空符号链接与缺失工具路径（支持 `--snapshot` 离线检查） |
+| `sweep-pkg size` | 统计磁盘占用，区分自身、独占与共享依赖空间，全局不重复计数 |
 | `sweep-pkg --version` | 显示版本号 |
 | `sweep-pkg --help`、`sweep-pkg <命令> --help` | 显示帮助 |
 
@@ -20,10 +24,14 @@
 
 | 选项 | 适用命令 | 说明 |
 | --- | --- | --- |
-| `--json` | `providers`、`list`、`search`、`snapshot diff` | 输出 JSON（当前 `schemaVersion: 2`）。`snapshot save` 写入的文件总是 JSON，不需要此选项 |
-| `--provider <id>` | `list`、`search`、`snapshot save` | 只扫描指定包管理器。可重复使用，如 `--provider npm --provider cargo`。可用 id：`homebrew_formula`、`homebrew_cask`、`npm`、`pip`、`gem`、`cargo`、`uv_tool` |
-| `--env-path <路径>` | `list`、`search`、`snapshot save` | 显式纳入扫描的虚拟环境目录、项目目录（含 `.venv`/`venv`）或解释器可执行文件路径，可重复使用 |
-| `--current-env-only` | `list`、`search`、`snapshot save` | 只扫描当前 `PATH` 激活的默认环境，不执行多环境发现（兼容 M0 单环境模式） |
+| `--json` | 除 `snapshot save` 外全部命令 | 输出 JSON（当前 `schemaVersion: 2`）。`snapshot save` 写入的文件总是 JSON，不需要此选项 |
+| `--provider <id>` | `list`、`search`、`snapshot save`、`deps`、`duplicates`、`doctor`、`size` | 只扫描指定包管理器。可重复使用，如 `--provider npm --provider cargo`。可用 id：`homebrew_formula`、`homebrew_cask`、`npm`、`pip`、`gem`、`cargo`、`uv_tool` |
+| `--env-path <路径>` | `list`、`search`、`snapshot save`、`deps`、`duplicates`、`doctor`、`size` | 显式纳入扫描的虚拟环境目录、项目目录（含 `.venv`/`venv`）或解释器可执行文件路径，可重复使用 |
+| `--current-env-only` | `list`、`search`、`snapshot save`、`deps`、`duplicates`、`doctor`、`size` | 只扫描当前 `PATH` 激活的默认环境，不执行多环境发现（兼容 M0 单环境模式） |
+| `--no-deps` | `snapshot save` | 跳过轻量依赖元数据采集 |
+| `--leaves` | `deps` | 列出无人依赖的顶层包（不带 `<包名>` 时的默认行为） |
+| `--snapshot <文件>` | `doctor` | 对已有快照文件进行离线失效路径检查（兼容 v1 与 v2 快照） |
+| `--top <N>` | `size` | 仅显示占用最高的前 N 个包（汇总统计仍基于全量扫描） |
 
 `--provider` 给了不存在的 id 时，按用法错误处理（退出码 2），并列出可用 id。
 `--env-path` 给了不存在的路径时，按用法错误处理（退出码 2），给出清晰错误提示。

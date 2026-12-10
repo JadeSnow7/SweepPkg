@@ -1,7 +1,7 @@
 # 规格：快照比较
 
-- 状态：已实现
-- 适用阶段：M0 + M1（支持 v2 多环境比较，向后兼容 v1 快照）
+- 状态：已确认（M2 演进中）
+- 适用阶段：M0 + M1 + M2（支持 v2 多环境与依赖变更比较，向后兼容 v1 快照）
 - 相关：[json-output.md](json-output.md)
 
 ## 要解决的问题
@@ -73,6 +73,15 @@ flowchart TD
 - 包名按字符串精确比较，区分大小写。
 - `changes` 顺序：适配器顺序 → 环境顺序 → 包名（不区分大小写，同小写时按原样）。
 - `installPath`、`scanDurationMs`、`fingerprint` 不单独触发无版本差异的变更事件（若同一环境内同时存在全局与 `--user` 同名包不同版本，两者版本都会进入集合）。
+
+## 第三步：依赖变化比较（M2）
+
+在同一个可比较环境内，对**前后均存在的包**，若两边记录中至少有一条提供了 `dependencies` 字段（不为 `nil`）：
+- 将该包前后所有安装版本的 `dependencies` 合并为去重集合 `beforeDeps` 与 `afterDeps`；
+- 计算 `added = (afterDeps - beforeDeps).sorted()`、`removed = (beforeDeps - afterDeps).sorted()`；
+- 若 `added` 或 `removed` 非空，则在 `DiffDocument.dependencyChanges` 中输出一条 `DependencyChange(provider, environment, name, added, removed)`；
+- 若任意一边该包未采集依赖信息（全部记录的 `dependencies == nil`，例如 v1 快照或 `--no-deps` 快照），则跳过该包的依赖比较，绝不把缺失的依赖字段误报成全部依赖被删除或新增；
+- 若没有任何依赖变化，JSON 中省略 `dependencyChanges` 字段（保持输出精简）。
 
 ## 跨版本对齐规则（v1 vs v2 / v2 vs v1）
 

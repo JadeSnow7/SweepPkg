@@ -1,6 +1,6 @@
 # SweepPkg 架构
 
-- 状态：已实现（M1）
+- 状态：已确认（M2 演进中）
 - 最后更新：2026-12-10
 
 ## 总览
@@ -37,6 +37,7 @@ Sources/
     Model/                 Package、PackageScanResult、PackageEnvironment、PackageIdentity
     Identity/              PathNormalizer、PortablePath、SHA256、EcosystemRegistry（M1）
     Discovery/             EnvironmentDiscoverer、Python/Node 环境发现（M1）
+    Analysis/              依赖采集与内存依赖图、重复安装、失效路径、跨平台磁盘占用（M2）
     Scanner/               PackageProvider 协议、PackageScanner
     Providers/             Homebrew（Formula + Cask）、npm、pip、gem、cargo、uv_tool
     Support/               ToolLocator、ProcessRunner、StrictJSON
@@ -100,7 +101,7 @@ sequenceDiagram
 | `PackageScanner/Providers/HomebrewProvider.swift` 等 4 个文件 | `Providers/` | 只保留扫描部分，去掉卸载、升级、清理、过期检查。修复多版本解析（见 spec/providers.md） |
 | `PackageScanner/PackageOperator.swift` | 不提取 | 写操作不在首版范围 |
 | `PackageIdentity.swift`、`PathNormalizer.swift`、`EcosystemRegistry.swift` | `Model/`、`Identity/` | M1 提取并跨平台改造：macOS 用系统 `CryptoKit`，Linux 用内置纯 Swift SHA-256（见 ADR 0004）；去掉 `sysctlbyname` 改为复用 `HostInfo`；修复路径替换前缀边界问题；统一 `EcosystemRegistry` 显示名 |
-| `DependencyGraphService.swift`、`GraphStore.swift`、`PackageSizeCalculator.swift`、`BrewJsonProvider.swift`、`NpmJsonProvider.swift`、`PipMetadataProvider.swift` | M2 评估 | 用于依赖和磁盘分析；`GraphStore` 依赖 SQLite，届时再决定是否引入 |
+| `DependencyGraphService.swift`、`GraphStore.swift`、`PackageSizeCalculator.swift`、`BrewJsonProvider.swift`、`NpmJsonProvider.swift`、`PipMetadataProvider.swift` | `Analysis/` | M2 评估后不引入 SQLite/`GraphStore`，重写为纯内存按环境隔离的 `DependencyGraph`、轻量 4 生态依赖采集器、重复安装/失效路径检查器与跨平台 `lstat` + inode 去重磁盘统计（见 ADR 0005） |
 
 "保留公共接口"的含义：类型名、协议要求、公开方法签名不变，原 SwiftSweep 里调用这些类型的代码换个 import 就能编译。只读扫描以外的方法（如 `uninstall`）不提取。
 

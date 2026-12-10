@@ -1,7 +1,7 @@
 # 规格：JSON 输出与快照文件
 
-- 状态：已实现
-- 适用阶段：M1（`schemaVersion: 2`，向后兼容读取 `schemaVersion: 1` 快照）；M4 起作为对 Atomium 的接口约定
+- 状态：已确认（M2 演进中）
+- 适用阶段：M1 + M2（`schemaVersion: 2`，向后兼容读取 `schemaVersion: 1` 快照）；M4 起作为对 Atomium 的接口约定
 - 当前 `schemaVersion`：2
 
 这份规格是 Agent 读取 SweepPkg 结果的依据，字段改动需要遵守下面的版本规则。
@@ -30,7 +30,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | `schemaVersion` | 结构版本号，整数（当前为 `2`） |
-| `kind` | 文档类型：`providers`、`list`、`search`、`snapshot`、`diff` |
+| `kind` | 文档类型：`providers`、`list`、`search`、`snapshot`、`diff`、`deps`、`duplicates`、`doctor`、`size`（分析类文档详见 [analysis.md](analysis.md)） |
 | `generatedAt` | 生成时间 |
 | `tool` | 生成它的程序名和版本 |
 
@@ -157,6 +157,7 @@
 | `environmentId` | 否（v2 输出，v1 缺失） | 所属环境 ID，对应 `environments[].id` |
 | `fingerprint` | 否（v2 输出，v1 缺失） | 16 位小写十六进制实例指纹 |
 | `instanceId` | 否（v2 输出，v1 缺失） | 全局唯一实例标识（`PackageIdentity.canonicalKey`） |
+| `dependencies` | 否（M2 可选） | 该包直接依赖的包名数组（已排序）；未采集或该生态不支持时省略 |
 
 同一个包装了多个版本或装在多个环境时，每个安装实例各占一条记录。
 
@@ -221,6 +222,7 @@
 | `incomparable[].reason` | 无法比较的原因，取值见 [snapshot-diff.md](snapshot-diff.md) |
 | `incomparable[].side` | `before`、`after`、`both` |
 | `incomparable[].detail` | 可选，补充说明 |
+| `dependencyChanges` | 可选（M2 新增）。当两份快照包含依赖信息且存在依赖集合变化时输出数组，每项含 `provider`、`environment`（可选）、`name`、`added`、`removed` |
 
 ## 版本变更记录
 
@@ -229,6 +231,11 @@
 - `PackageRecord` 新增 `environmentId`、`fingerprint`、`instanceId` 三个字段。
 - `DiffDocument` 的 `changes[]` 与 `incomparable[]` 新增可选 `environment` 字段，比较粒度细化至环境维度。
 - `SnapshotStore` 与 `SnapshotDiffer` 向后兼容读取 `schemaVersion: 1` 快照。
+
+### v2 追加可选字段（M2，不升版本）
+- `PackageRecord` 追加可选 `dependencies` 字段（直接依赖包名列表）。
+- `DiffDocument` 追加可选 `dependencyChanges` 字段（记录同环境内已有包的直接依赖新增/移除）。
+- 新增 4 类分析文档：`kind` 为 `deps`、`duplicates`、`doctor`、`size`（结构见 [analysis.md](analysis.md)）。
 
 ## 版本规则
 
