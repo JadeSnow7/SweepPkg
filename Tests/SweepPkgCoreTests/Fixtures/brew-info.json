@@ -1,0 +1,23 @@
+{
+  "formulae": [
+    {
+      "name": "shell",
+      "dependencies": ["example/tap/current"],
+      "installed": [
+        {
+          "version": "1.0",
+          "installed_on_request": false,
+          "runtime_dependencies": [
+            {"full_name": "example/tap/old", "declared_directly": true},
+            {"full_name": "helper", "declared_directly": false},
+            {"full_name": "old", "declared_directly": true}
+          ]
+        },
+        {"version": "2.0", "installed_on_request": true, "runtime_dependencies": []},
+        {"version": "3.0"},
+        {"version": "4.0", "runtime_dependencies": [{"full_name": "helper", "declared_directly": false}]}
+      ]
+    }
+  ],
+  "casks": []
+}

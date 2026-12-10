@@ -1,0 +1,11 @@
+Gem concurrent-ruby-1.3.5
+  logger (>= 1.4)
+  rake (~> 13, development)
+
+Gem unrelated-tool-2.1
+  unrelated-dependency (>= 0)
+
+Gem concurrent-ruby-1.2.0
+  old-helper (>= 0)
+
+Gem logger-1.6.0
