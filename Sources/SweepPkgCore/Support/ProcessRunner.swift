@@ -112,7 +112,7 @@ public final class ProcessRunner: CommandRunning {
         let timedOut = exited.wait(timeout: deadline) == .timedOut
         if timedOut && process.isRunning {
             process.terminate()
-            if exited.wait(timeout: .now() + .milliseconds(200)) == .timedOut && process.isRunning {
+            if exited.wait(timeout: .now() + .milliseconds(500)) == .timedOut && process.isRunning {
                 kill(process.processIdentifier, SIGKILL)
                 // A descendant may still have inherited a pipe from the terminated process.
                 _ = exited.wait(timeout: .now() + .milliseconds(500))
@@ -120,7 +120,7 @@ public final class ProcessRunner: CommandRunning {
         }
 
         // Normally EOF follows exit. Bound the wait if another process still holds a writer.
-        let reachedEOF = drained.wait(timeout: max(deadline, .now() + .milliseconds(200))) == .success
+        let reachedEOF = drained.wait(timeout: max(deadline, .now() + .milliseconds(500))) == .success
         let out = output.finish()
         let err = errors.finish()
         let status: Int32? = process.isRunning ? nil : process.terminationStatus

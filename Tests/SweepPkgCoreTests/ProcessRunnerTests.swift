@@ -2,6 +2,7 @@ import Foundation
 import SweepPkgCore
 import Testing
 
+@Suite(.serialized)
 struct ProcessRunnerTests {
     let runner: any CommandRunning = ProcessRunner(config: .testing)
 
@@ -31,21 +32,26 @@ struct ProcessRunnerTests {
     }
 
     @Test func timeoutLetsTheProcessHandleTerm() async {
-        let runner = ProcessRunner(config: .init(maxOutputSize: 32, timeout: 0.5))
+        let runner = ProcessRunner(config: .init(maxOutputSize: 32, timeout: 1.0))
         let result = await runner.run(executable: "/bin/sh", arguments: [
-            "-c", "trap 'printf term; exit 24' TERM; while :; do sleep 0.02; done",
+            "-c", "trap 'printf term; exit 24' TERM; sleep 10 >/dev/null 2>&1 & wait",
         ])
-        #expect(result.reason == .timeout && result.exitCode == nil && result.terminationStatus == 24)
+        #expect(result.reason == .timeout)
+        #expect(result.exitCode == nil)
+        #expect(result.terminationStatus == 24)
         #expect(result.stdout == Data("term".utf8))
     }
 
     @Test func timeoutEscalatesWhenTermIsIgnored() async {
-        let runner = ProcessRunner(config: .init(maxOutputSize: 32, timeout: 0.5))
+        let runner = ProcessRunner(config: .init(maxOutputSize: 32, timeout: 1.0))
         let result = await runner.run(
             executable: "/bin/sh", arguments: ["-c", "trap '' TERM; printf ready; exec sleep 10"]
         )
-        #expect(result.reason == .timeout && result.exitCode == nil && result.terminationStatus == 9)
-        #expect(result.stdout == Data("ready".utf8) && result.outputMayBeIncomplete)
+        #expect(result.reason == .timeout)
+        #expect(result.exitCode == nil)
+        #expect(result.terminationStatus == 9)
+        #expect(result.stdout == Data("ready".utf8))
+        #expect(result.outputMayBeIncomplete)
     }
 
     @Test func drainsBothStreamsThroughTheirFinalBytes() async {
