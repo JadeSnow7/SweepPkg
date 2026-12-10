@@ -1,8 +1,8 @@
 # 规格：JSON 输出与快照文件
 
-- 状态：已实现
-- 适用阶段：M0；M4 起作为对 Atomium 的接口约定
-- 当前 `schemaVersion`：1
+- 状态：已确认
+- 适用阶段：M1（`schemaVersion: 2`，向后兼容读取 `schemaVersion: 1` 快照）；M4 起作为对 Atomium 的接口约定
+- 当前 `schemaVersion`：2
 
 这份规格是 Agent 读取 SweepPkg 结果的依据，字段改动需要遵守下面的版本规则。
 
@@ -12,7 +12,7 @@
 - 时间使用 ISO 8601 格式的 UTC 时间，如 `2026-12-10T08:00:00Z`。
 - 时长使用毫秒整数，字段名以 `Ms` 结尾。
 - 可选字段没有值时直接省略，不输出 `null`。
-- 数组顺序固定，与文本输出的排序规则相同（见 [cli.md](cli.md)），同样的输入每次得到同样的输出。
+- 数组顺序固定，同样的输入每次得到同样的输出。
 
 ## 公共外层
 
@@ -20,7 +20,7 @@
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "kind": "list",
   "generatedAt": "2026-12-10T08:00:00Z",
   "tool": { "name": "sweep-pkg", "version": "0.1.0" }
@@ -29,7 +29,7 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| `schemaVersion` | 结构版本号，整数 |
+| `schemaVersion` | 结构版本号，整数（当前为 `2`） |
 | `kind` | 文档类型：`providers`、`list`、`search`、`snapshot`、`diff` |
 | `generatedAt` | 生成时间 |
 | `tool` | 生成它的程序名和版本 |
@@ -38,7 +38,7 @@
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "kind": "providers",
   "generatedAt": "2026-12-10T08:00:00Z",
   "tool": { "name": "sweep-pkg", "version": "0.1.0" },
@@ -49,7 +49,8 @@
       "available": true,
       "executablePath": "/opt/homebrew/bin/brew"
     },
-    { "id": "gem", "displayName": "Ruby Gems", "available": false }
+    { "id": "cargo", "displayName": "Cargo (Rust)", "available": true, "executablePath": "/Users/me/.cargo/bin/cargo" },
+    { "id": "uv_tool", "displayName": "uv Tools", "available": false }
   ]
 }
 ```
@@ -58,42 +59,50 @@
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "kind": "list",
   "generatedAt": "2026-12-10T08:00:00Z",
   "tool": { "name": "sweep-pkg", "version": "0.1.0" },
   "providers": [
     {
-      "id": "homebrew_formula",
-      "displayName": "Homebrew Formulae",
-      "status": "ok",
-      "complete": true,
-      "executablePath": "/opt/homebrew/bin/brew",
-      "scanDurationMs": 412,
-      "packages": [
-        { "name": "openssl@3", "version": "3.3.2", "installPath": "/opt/homebrew/Cellar/openssl@3/3.3.2" },
-        { "name": "openssl@3", "version": "3.4.0", "installPath": "/opt/homebrew/Cellar/openssl@3/3.4.0" }
-      ]
-    },
-    {
-      "id": "npm",
-      "displayName": "npm Global",
-      "status": "ok",
-      "complete": true,
-      "warning": "npm reported warnings: ...",
-      "executablePath": "/opt/homebrew/bin/npm",
-      "scanDurationMs": 803,
-      "packages": [{ "name": "typescript", "version": "5.7.2", "installPath": "/opt/homebrew/lib/node_modules/typescript" }]
-    },
-    {
       "id": "pip",
       "displayName": "pip (Python)",
-      "status": "failed",
-      "complete": false,
-      "error": "...",
+      "status": "ok",
+      "complete": true,
       "executablePath": "/opt/homebrew/bin/python3",
-      "scanDurationMs": 120,
-      "packages": []
+      "scanDurationMs": 320,
+      "environments": [
+        {
+          "id": "homebrew:1a2b3c4d",
+          "label": "homebrew",
+          "kind": "homebrew",
+          "executablePath": "/opt/homebrew/bin/python3",
+          "rootPath": "/opt/homebrew",
+          "status": "ok",
+          "complete": true,
+          "scanDurationMs": 140
+        },
+        {
+          "id": "venv:9e8f7a6b",
+          "label": "venv (projA/.venv)",
+          "kind": "venv",
+          "executablePath": "/Users/me/projA/.venv/bin/python3",
+          "rootPath": "/Users/me/projA/.venv",
+          "status": "ok",
+          "complete": true,
+          "scanDurationMs": 180
+        }
+      ],
+      "packages": [
+        {
+          "name": "numpy",
+          "version": "2.1.0",
+          "installPath": "/Users/me/projA/.venv/lib/python3.12/site-packages",
+          "environmentId": "venv:9e8f7a6b",
+          "fingerprint": "a1b2c3d4e5f60718",
+          "instanceId": "pip::::numpy::2.1.0#a1b2c3d4e5f60718"
+        }
+      ]
     },
     {
       "id": "gem",
@@ -101,6 +110,7 @@
       "status": "notInstalled",
       "complete": true,
       "scanDurationMs": 0,
+      "environments": [],
       "packages": []
     }
   ]
@@ -113,31 +123,48 @@
 | --- | --- | --- |
 | `id` | 是 | 适配器 id |
 | `displayName` | 是 | 显示名 |
-| `status` | 是 | `ok`：扫描成功；`notInstalled`：找不到对应工具；`failed`：找到了工具但扫描失败 |
-| `complete` | 是 | 结果是否完整。`status` 为 `failed`，或输出被截断、部分条目无法解析时为 `false`。规则见 [providers.md](providers.md) |
+| `status` | 是 | `ok`：至少一个环境扫描成功；`notInstalled`：找不到任何工具；`failed`：全部已发现环境均扫描失败 |
+| `complete` | 是 | 结果是否完整。全部已发现环境均为 `ok` 且 `complete = true` 时为 `true` |
 | `error` | 否 | `status` 为 `failed` 时的错误信息 |
-| `warning` | 否 | 非致命问题，例如 npm 退出码非 0 但输出完整。不影响 `complete` |
-| `executablePath` | 否 | 实际调用的工具路径。找不到工具时省略 |
-| `scanDurationMs` | 是 | 扫描耗时 |
-| `packages` | 是 | 包列表，失败或未安装时为空数组 |
+| `warning` | 否 | 非致命问题（如部分环境失败、npm 退出码非 0 但输出完整） |
+| `executablePath` | 否 | 主工具路径。找不到工具时省略 |
+| `scanDurationMs` | 是 | 扫描总耗时 |
+| `environments` | 否（v2 输出，v1 缺失） | 按环境拆分的扫描状态数组；`notInstalled` 时为空数组 |
+| `packages` | 是 | 包列表，聚合所有 `status == ok` 环境的包并按固定顺序排序 |
 
-### 包字段
+### 环境结果字段（`environments[]`）
+
+| 字段 | 必有 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | 稳定环境标识，如 `venv:9e8f7a6b`、`homebrew:1a2b3c4d` |
+| `label` | 是 | 可读短标签，如 `venv (projA/.venv)`、`nvm v22.11.0` |
+| `kind` | 是 | 环境类型：`system`、`homebrew`、`venv`、`pyenv`、`uv`、`conda`、`mise`、`asdf`、`nvm`、`fnm`、`volta`、`custom`、`default` |
+| `executablePath` | 是 | 该环境实际调用的工具路径 |
+| `rootPath` | 否 | 该环境的根目录绝对路径 |
+| `status` | 是 | `ok` 或 `failed` |
+| `complete` | 是 | 该环境结果是否完整 |
+| `error` | 否 | 该环境失败时的错误信息 |
+| `warning` | 否 | 该环境的非致命警告 |
+| `scanDurationMs` | 是 | 该环境扫描耗时 |
+
+### 包字段（`packages[]`）
 
 | 字段 | 必有 | 说明 |
 | --- | --- | --- |
 | `name` | 是 | 包名，保持包管理器给出的原样 |
 | `version` | 是 | 版本号字符串，保持原样，不做解析 |
 | `installPath` | 否 | 安装目录。适配器能确定时才输出 |
+| `environmentId` | 否（v2 输出，v1 缺失） | 所属环境 ID，对应 `environments[].id` |
+| `fingerprint` | 否（v2 输出，v1 缺失） | 16 位小写十六进制实例指纹 |
+| `instanceId` | 否（v2 输出，v1 缺失） | 全局唯一实例标识（`PackageIdentity.canonicalKey`） |
 
-同一个包装了多个版本时，每个版本一条记录。
+同一个包装了多个版本或装在多个环境时，每个安装实例各占一条记录。
+
+排序规则：`name`（小写）→ `version` → `name`（原样）→ `environmentId` → `installPath` → `instanceId`。
 
 ## `search`
 
-与 `list` 相同，另加 `query` 字段；`packages` 只包含匹配的包。失败或未安装的适配器仍然列出。
-
-```json
-{ "schemaVersion": 1, "kind": "search", "query": "openssl", "...": "其余同 list" }
-```
+与 `list` 相同，另加 `query` 字段；`packages` 只包含包名包含 `query`（不区分大小写）的条目。失败或未安装的适配器与环境记录仍然保留。
 
 ## `snapshot`（快照文件）
 
@@ -145,28 +172,16 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| `scope` | 本次扫描范围：适配器 id 数组。不带 `--provider` 时为全部适配器 |
-| `host` | 扫描时的机器信息：`os`（如 `macOS`）、`osVersion`、`arch`（如 `arm64`） |
+| `scope` | 本次扫描范围：适配器 id 数组。不带 `--provider` 时为全部 7 个适配器 |
+| `host` | 扫描时的机器信息：`os`（如 `macOS`、`Linux`）、`osVersion`、`arch`（如 `arm64`、`x86_64`） |
 
-```json
-{
-  "schemaVersion": 1,
-  "kind": "snapshot",
-  "generatedAt": "2026-12-10T08:00:00Z",
-  "tool": { "name": "sweep-pkg", "version": "0.1.0" },
-  "scope": ["homebrew_formula", "homebrew_cask", "npm", "pip", "gem"],
-  "host": { "os": "macOS", "osVersion": "26.7.3", "arch": "arm64" },
-  "providers": []
-}
-```
-
-`host` 不包含主机名和用户名，快照文件可以直接分享。安装路径中可能含有用户目录，分享前需注意。
+`host` 不包含主机名和用户名。`installPath`、`executablePath` 和 `rootPath` 中可能含有用户目录，分享快照前需注意。
 
 ## `diff`
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "kind": "diff",
   "generatedAt": "2026-12-10T08:05:00Z",
   "tool": { "name": "sweep-pkg", "version": "0.1.0" },
@@ -174,11 +189,23 @@
   "after": { "file": "after.json", "generatedAt": "2026-12-10T08:04:00Z" },
   "summary": { "added": 1, "removed": 0, "changed": 1, "incomparable": 1 },
   "changes": [
-    { "kind": "added", "provider": "npm", "name": "typescript", "before": [], "after": ["5.7.2"] },
-    { "kind": "changed", "provider": "homebrew_formula", "name": "openssl@3", "before": ["3.3.2"], "after": ["3.3.2", "3.4.0"] }
+    {
+      "kind": "added",
+      "provider": "pip",
+      "environment": "venv:9e8f7a6b",
+      "name": "numpy",
+      "before": [],
+      "after": ["2.1.0"]
+    }
   ],
   "incomparable": [
-    { "provider": "pip", "reason": "scan_failed", "side": "after", "detail": "..." }
+    {
+      "provider": "pip",
+      "environment": "venv:deadbeef",
+      "reason": "scan_failed",
+      "side": "after",
+      "detail": "..."
+    }
   ]
 }
 ```
@@ -188,14 +215,24 @@
 | `before`、`after` | 两份快照的文件路径（按命令行原样）和生成时间 |
 | `summary` | 各类结果的数量 |
 | `changes[].kind` | `added`、`removed`、`changed` |
+| `changes[].environment` | 可选。v2 多环境/按环境比较时输出环境 ID；v1 兼容且无环境 ID 时省略 |
 | `changes[].before`、`changes[].after` | 比较前后的版本集合，已排序；不存在时为空数组 |
+| `incomparable[].environment` | 可选。问题仅影响某个具体环境时输出该环境 ID |
 | `incomparable[].reason` | 无法比较的原因，取值见 [snapshot-diff.md](snapshot-diff.md) |
-| `incomparable[].side` | 问题出在哪一边：`before`、`after`、`both`；与两边都有关的原因（如工具路径变化）为 `both` |
+| `incomparable[].side` | `before`、`after`、`both` |
 | `incomparable[].detail` | 可选，补充说明 |
+
+## 版本变更记录
+
+### v1 → v2（M1）
+- `ProviderScanRecord` 新增 `environments` 数组（记录多环境扫描状态与路径）。
+- `PackageRecord` 新增 `environmentId`、`fingerprint`、`instanceId` 三个字段。
+- `DiffDocument` 的 `changes[]` 与 `incomparable[]` 新增可选 `environment` 字段，比较粒度细化至环境维度。
+- `SnapshotStore` 与 `SnapshotDiffer` 向后兼容读取 `schemaVersion: 1` 快照。
 
 ## 版本规则
 
 - **加字段**：`schemaVersion` 不变。读取方必须忽略不认识的字段。
 - **改名、删字段、改变字段含义或取值范围**：`schemaVersion` 加 1，并在本文件记录变化。
-- `snapshot diff` 读到高于自身支持的 `schemaVersion` 时，以退出码 1 报错；读到低版本时，按旧版规则读取。
+- `snapshot diff` 读到高于自身支持的 `schemaVersion`（当前 > 2）时，以退出码 1 报错；读到低版本（v1）时，按旧版兼容规则读取。
 - 文本输出不承诺格式稳定，脚本和 Agent 应使用 `--json`。

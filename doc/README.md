@@ -14,10 +14,10 @@ SweepPkg 是对 [SwiftSweep](https://github.com/JadeSnow7/SwiftSweep) 的一次�
 | --- | --- | --- |
 | [roadmap.md](roadmap.md) | 路标图：M0–M4 的目标、交付物、完成标准，待确认事项 | 已确认 |
 | [architecture.md](architecture.md) | 模块划分、依赖规则、从 SwiftSweep 提取的对照表 | 已实现 |
-| [spec/cli.md](spec/cli.md) | 命令、参数、输出位置、退出码 | 已实现 |
-| [spec/json-output.md](spec/json-output.md) | 所有 `--json` 输出和快照文件的结构 | 已实现 |
-| [spec/snapshot-diff.md](spec/snapshot-diff.md) | 快照比较规则：新增、移除、变化、无法比较 | 已实现 |
-| [spec/providers.md](spec/providers.md) | 扫描适配器协议、首批 5 个适配器、外部工具查找规则 | 已实现 |
+| [spec/cli.md](spec/cli.md) | 命令、参数、输出位置、退出码 | 已确认（M1） |
+| [spec/json-output.md](spec/json-output.md) | 所有 `--json` 输出和快照文件的结构（v2 + v1 兼容） | 已确认（M1） |
+| [spec/snapshot-diff.md](spec/snapshot-diff.md) | 快照比较规则：多环境比较、v1 兼容、无法比较 | 已确认（M1） |
+| [spec/providers.md](spec/providers.md) | 扫描适配器协议、7 个适配器、多环境发现与工具查找规则 | 已确认（M1） |
 | [acceptance/m0.md](acceptance/m0.md) | M0 真机验收记录 | 已完成 |
 | [decisions/](decisions/) | ADR（Architecture Decision Record，架构决策记录），每个重大决定一份 | — |
 | [notes/](notes/) | 讨论纪要存档 | — |

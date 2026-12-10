@@ -1,6 +1,6 @@
 # SweepPkg 架构
 
-- 状态：已实现
+- 状态：已确认（M1 演进中）
 - 最后更新：2026-12-10
 
 ## 总览
@@ -18,9 +18,11 @@ flowchart TB
   end
 
   core --> brew["brew"]
-  core --> npm["npm"]
-  core --> py["python3 -m pip"]
+  core --> npm["npm (多环境)"]
+  core --> py["python3 -m pip (多环境)"]
   core --> gem["gem"]
+  core --> cargo["cargo"]
+  core --> uv["uv tool"]
   core --> files[("快照 JSON 文件")]
 ```
 
@@ -32,11 +34,13 @@ LICENSE
 README.md
 Sources/
   SweepPkgCore/            扫描库
-    Model/                 Package、PackageScanResult
+    Model/                 Package、PackageScanResult、PackageEnvironment、PackageIdentity
+    Identity/              PathNormalizer、PortablePath、SHA256、EcosystemRegistry（M1）
+    Discovery/             EnvironmentDiscoverer、Python/Node 环境发现（M1）
     Scanner/               PackageProvider 协议、PackageScanner
-    Providers/             Homebrew（Formula + Cask）、npm、pip、gem
-    Support/               ToolLocator、ProcessRunner
-    Snapshot/              快照读写、快照比较（新增）
+    Providers/             Homebrew（Formula + Cask）、npm、pip、gem、cargo、uv_tool
+    Support/               ToolLocator、ProcessRunner、StrictJSON
+    Snapshot/              快照读写（v2 + v1 兼容）、快照比较
   SweepPkgCLI/             命令行程序，产物名为 sweep-pkg
     Commands/              每个子命令一个文件
     Output/                文本表格、JSON 输出
@@ -95,7 +99,7 @@ sequenceDiagram
 | `PrivilegedHelper/ProcessRunner.swift` | `Support/` | 保留超时、输出大小上限、退出原因。去掉可执行文件白名单和签名检查（见 ADR 0003）。增加一个协议，便于测试时替换成假的执行器 |
 | `PackageScanner/Providers/HomebrewProvider.swift` 等 4 个文件 | `Providers/` | 只保留扫描部分，去掉卸载、升级、清理、过期检查。修复多版本解析（见 spec/providers.md） |
 | `PackageScanner/PackageOperator.swift` | 不提取 | 写操作不在首版范围 |
-| `PackageIdentity.swift`、`PathNormalizer.swift`、`EcosystemRegistry.swift` | M1 评估 | 用于稳定实例标识 |
+| `PackageIdentity.swift`、`PathNormalizer.swift`、`EcosystemRegistry.swift` | `Model/`、`Identity/` | M1 提取并跨平台改造：macOS 用系统 `CryptoKit`，Linux 用内置纯 Swift SHA-256（见 ADR 0004）；去掉 `sysctlbyname` 改为复用 `HostInfo`；修复路径替换前缀边界问题；统一 `EcosystemRegistry` 显示名 |
 | `DependencyGraphService.swift`、`GraphStore.swift`、`PackageSizeCalculator.swift`、`BrewJsonProvider.swift`、`NpmJsonProvider.swift`、`PipMetadataProvider.swift` | M2 评估 | 用于依赖和磁盘分析；`GraphStore` 依赖 SQLite，届时再决定是否引入 |
 
 "保留公共接口"的含义：类型名、协议要求、公开方法签名不变，原 SwiftSweep 里调用这些类型的代码换个 import 就能编译。只读扫描以外的方法（如 `uninstall`）不提取。

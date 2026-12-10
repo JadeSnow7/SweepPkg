@@ -2,7 +2,7 @@
 
 - 状态：已确认
 - 最后更新：2026-12-10
-- 当前阶段：**M0 已完成（本地 + 双平台 CI 均通过）；下一阶段 M1**
+- 当前阶段：**M1 进行中（M0 已完成且双平台 CI 全部通过）**
 
 ## 一句话目标
 
@@ -21,7 +21,7 @@ flowchart LR
 | 阶段 | 建议时间 | 目标 | 状态 |
 | --- | --- | --- | --- |
 | M0 | 第 1 周 | 从 SwiftSweep 提取扫描代码，做出首版 5 个命令，在真实 Mac 上验收 | 已完成（见 [acceptance/m0.md](acceptance/m0.md)） |
-| M1 | 第 2–3 周 | 识别多个运行环境，给每个安装实例一个稳定标识；新增 Cargo、uv 适配器 | 未开始 |
+| M1 | 第 2–3 周 | 识别多个运行环境，给每个安装实例一个稳定标识；新增 Cargo、uv 适配器 | 进行中 |
 | M2 | 第 4 周 | 分析重复安装、依赖关系、失效路径和磁盘占用 | 未开始 |
 | M3 | 第 5 周 | 完善终端体验和文档，发布 v0.1.0，提供 Homebrew Tap 安装 | 未开始 |
 | M4 | 第 6 周 | Atomium 在 Agent 任务前后调用快照，生成依赖变更报告 | 未开始 |
@@ -97,7 +97,7 @@ flowchart LR
 - 同一环境连续扫描两次，所有标识不变。
 - 新适配器各自有解析测试和实机核对记录。
 
-**已知问题**：SwiftSweep 的 `PackageIdentity` 用 CryptoKit（苹果的加密库）计算指纹，Linux 上没有。见待确认事项 D5。
+**已知问题与决策**：M1 相关技术选型（D5 跨平台 SHA-256、D7 `schemaVersion: 2`、D8 多环境默认范围、D9 `uv_tool` 与范围边界）已确认并记入 [ADR 0004](decisions/0004-m1-tech-decisions.md)。
 
 ---
 
@@ -173,7 +173,7 @@ flowchart LR
 
 ## 技术选型与待确认事项
 
-M0 相关的 5 项决定（D1–D4、D6）已确认并记入 [ADR 0003](decisions/0003-m0-tech-decisions.md)；仅 D5 留待 M1 开始时确认。
+M0 相关的 5 项决定（D1–D4、D6）已确认并记入 [ADR 0003](decisions/0003-m0-tech-decisions.md)；M1 相关的 4 项决定（D5、D7–D9）已确认并记入 [ADR 0004](decisions/0004-m1-tech-decisions.md)。
 
 | 编号 | 问题 | 结论 / 建议 | 理由 | 代价 | 状态 |
 | --- | --- | --- | --- | --- | --- |
@@ -181,5 +181,8 @@ M0 相关的 5 项决定（D1–D4、D6）已确认并记入 [ADR 0003](decision
 | D2 | 最低 Swift 版本和 macOS 版本 | `swift-tools-version: 6.0`，macOS 13 及以上 | Swift 6 的并发检查能提早发现数据竞争；macOS 13 覆盖绝大多数在用机器 | 更老的系统用不了 | 已确认（ADR 0003） |
 | D3 | CI 跑哪些平台 | macOS + Linux | 原型记录在 Linux 上测过；Linux 跑得快、免费额度多；Homebrew 也能装在 Linux 上 | 需要保证扫描库不用苹果专有框架 | 已确认（ADR 0003） |
 | D4 | 部分包管理器扫描失败时退出码 | 仍返回 0，失败信息写在输出里 | Agent 能拿到其余结果；失败已在 JSON 的 `status` 字段中体现 | 只看退出码的脚本发现不了失败；可在 M3 加 `--strict` 选项 | 已确认（ADR 0003） |
-| D5 | M1 指纹计算不用 CryptoKit 怎么做 | 建议引入 swift-crypto（苹果维护的跨平台版本） | 和 CryptoKit 接口相同，改动小 | 扫描库多一个依赖 | 待确认（M1 开始时） |
+| D5 | M1 指纹计算不用 CryptoKit 怎么做 | macOS 使用系统内置 `CryptoKit`，Linux 回退使用内置纯 Swift SHA-256（不引入 `swift-crypto`） | 保持扫描库零外部依赖，避免 Linux 编译 BoringSSL，双平台输出逐字节一致 | 需维护约 70 行标准 SHA-256 实现并交叉测试 | 已确认（ADR 0004） |
 | D6 | 去掉 `ProcessRunner` 的可执行文件白名单 | 去掉，改为"只运行规格里写死的只读子命令" | 白名单是固定路径，会挡住虚拟环境、nvm 等目录里的工具，和"优先使用当前 `PATH`"冲突 | 失去一层防护；用测试检查每个适配器只发出规定的命令来补偿 | 已确认（ADR 0003） |
+| D7 | M1 JSON `schemaVersion` 是否升到 2 | 升到 `2`，`snapshot diff` 向后兼容读取 v1 快照 | 引入多环境改变了结构和比较语义，符合版本规则 | 增加 v1 兼容解码与对齐逻辑 | 已确认（ADR 0004） |
+| D8 | 多环境发现的默认扫描范围 | 默认扫当前激活环境 + 已知版本管理器固定目录 + 当前目录 `.venv`/`venv`，提供 `--env-path` 和 `--current-env-only` | 开箱可用且不递归全盘，避免隐私弹窗与性能问题 | 其他项目目录的 `.venv` 需通过 `--env-path` 指定 | 已确认（ADR 0004） |
+| D9 | 新适配器 ID 与多环境边界 | `cargo` 与 `uv_tool`；M1 多环境先覆盖 Python（`pip`）和 Node（`npm`） | 与现有下划线风格一致、语义清晰、范围聚焦 | Ruby 多环境留待后续扩展 | 已确认（ADR 0004） |
