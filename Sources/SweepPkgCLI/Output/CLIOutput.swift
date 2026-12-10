@@ -19,7 +19,7 @@ enum CLIOutput {
     static func packages(_ providers: [ProviderScanRecord]) throws {
         try text(TextFormatter.packages(providers))
         for provider in providers {
-            if let message = TextFormatter.diagnostic(provider) {
+            for message in TextFormatter.diagnostics(provider) {
                 error(message)
             }
         }

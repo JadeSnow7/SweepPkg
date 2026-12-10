@@ -8,19 +8,41 @@ enum TextFormatter {
     }
 
     static func packages(_ providers: [ProviderScanRecord]) -> String {
-        table([["PROVIDER", "NAME", "VERSION"]] + providers.flatMap { provider in
-            provider.packages.map { [provider.id, $0.name, $0.version] }
+        table([["PROVIDER", "ENVIRONMENT", "NAME", "VERSION"]] + providers.flatMap { provider in
+            provider.packages.map { package in
+                let label = provider.environments?.first { $0.id == package.environmentId }?.label
+                return [provider.id, label ?? package.environmentId ?? "-", package.name, package.version]
+            }
         })
     }
 
-    static func diagnostic(_ provider: ProviderScanRecord) -> String? {
+    static func diagnostics(_ provider: ProviderScanRecord) -> [String] {
+        if provider.status != .notInstalled, let environments = provider.environments, !environments.isEmpty {
+            return environments.compactMap { environment in
+                let name = providerName(provider.id, environment: environment.id)
+                if environment.status == .failed {
+                    return "\(name): scan failed: \(singleLine(environment.error ?? "Scan failed"))"
+                }
+                if environment.status == .ok, let warning = environment.warning {
+                    return "\(name): warning: \(singleLine(warning))"
+                }
+                return nil
+            }
+        }
         switch provider.status {
-        case .notInstalled: return "\(provider.id): not installed"
+        case .notInstalled: return ["\(provider.id): not installed"]
         case .failed:
             guard let error = provider.error else { preconditionFailure("Missing scan failure message") }
-            return "\(provider.id): scan failed: \(singleLine(error))"
-        case .ok: return provider.warning.map { "\(provider.id): warning: \(singleLine($0))" }
+            return ["\(provider.id): scan failed: \(singleLine(error))"]
+        case .ok:
+            guard let warning = provider.warning else { return [] }
+            return ["\(provider.id): warning: \(singleLine(warning))"]
         }
+    }
+
+    private static func providerName(_ provider: String, environment: String?) -> String {
+        guard let environment else { return provider }
+        return "\(provider) [\(environment)]"
     }
 
     private static func singleLine(_ text: String) -> String {
@@ -33,15 +55,17 @@ enum TextFormatter {
             for change in diff.changes where change.kind == kind {
                 let before = change.before.joined(separator: ", ")
                 let after = change.after.joined(separator: ", ")
+                let name = providerName(change.provider, environment: change.environment)
                 switch kind {
-                case .added: rows.append(["+ " + change.provider, change.name, after])
-                case .removed: rows.append(["- " + change.provider, change.name, before])
-                case .changed: rows.append(["~ " + change.provider, change.name, "\(before) -> \(after)"])
+                case .added: rows.append(["+ " + name, change.name, after])
+                case .removed: rows.append(["- " + name, change.name, before])
+                case .changed: rows.append(["~ " + name, change.name, "\(before) -> \(after)"])
                 }
             }
         }
         for problem in diff.incomparable {
-            rows.append(["? " + problem.provider, "\(problem.reason.rawValue) (\(problem.side.rawValue))"])
+            let name = providerName(problem.provider, environment: problem.environment)
+            rows.append(["? " + name, "\(problem.reason.rawValue) (\(problem.side.rawValue))"])
         }
         return rows.isEmpty ? "no changes" : table(rows)
     }

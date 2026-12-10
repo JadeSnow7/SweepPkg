@@ -39,14 +39,14 @@ kind, path = sys.argv[1:]
 with open(path, encoding="utf-8") as source:
     document = json.load(source)
 
-assert type(document["schemaVersion"]) is int and document["schemaVersion"] == 1, path
+assert type(document["schemaVersion"]) is int and document["schemaVersion"] == 2, path
 assert document["kind"] == kind, path
 
 if kind != "diff":
     providers = document["providers"]
     assert isinstance(providers, list), path
-    default_ids = {"homebrew_formula", "homebrew_cask", "npm", "pip", "gem"}
-    assert default_ids <= {provider["id"] for provider in providers}, path
+    default_ids = ["homebrew_formula", "homebrew_cask", "npm", "pip", "gem", "cargo", "uv_tool"]
+    assert [provider["id"] for provider in providers] == default_ids, path
     for provider in providers:
         assert isinstance(provider["id"], str), path
         assert isinstance(provider["displayName"], str), path
@@ -56,16 +56,16 @@ if kind != "diff":
             assert provider["status"] in {"ok", "notInstalled", "failed"}, path
             assert isinstance(provider["complete"], bool), path
             assert type(provider["scanDurationMs"]) is int, path
+            assert isinstance(provider["environments"], list), path
             assert isinstance(provider["packages"], list), path
             for package in provider["packages"]:
-                assert isinstance(package["name"], str), path
-                assert isinstance(package["version"], str), path
+                for field in ("name", "version", "environmentId", "fingerprint", "instanceId"):
+                    assert isinstance(package[field], str), (path, field)
 
 if kind == "search":
     assert document["query"] == "openssl", path
 elif kind == "snapshot":
-    assert isinstance(document["scope"], list), path
-    assert default_ids <= set(document["scope"]), path
+    assert document["scope"] == default_ids, path
     for field in ("os", "osVersion", "arch"):
         assert isinstance(document["host"][field], str), path
 elif kind == "diff":
@@ -84,6 +84,8 @@ expect_exit 0 providers --json >"$TMP/providers.json"
 check_json providers "$TMP/providers.json"
 expect_exit 0 list --json >"$TMP/list.json"
 check_json list "$TMP/list.json"
+expect_exit 0 list --current-env-only --json >"$TMP/current.json"
+check_json list "$TMP/current.json"
 expect_exit 0 search openssl --json >"$TMP/search.json"
 check_json search "$TMP/search.json"
 
@@ -98,6 +100,23 @@ done
 
 expect_exit 0 snapshot diff "$TMP/before.json" "$TMP/after.json" --json >"$TMP/diff.json"
 check_json diff "$TMP/diff.json"
+
+cat >"$TMP/v1.json" <<'JSON'
+{
+    "schemaVersion": 1,
+    "kind": "snapshot",
+    "generatedAt": "2026-12-10T08:00:00Z",
+    "tool": {"name": "sweep-pkg", "version": "0.1.0"},
+    "scope": ["npm"],
+    "host": {"os": "macOS", "osVersion": "13.0", "arch": "arm64"},
+    "providers": [{
+        "id": "npm", "displayName": "npm Global", "status": "notInstalled",
+        "complete": true, "scanDurationMs": 0, "packages": []
+    }]
+}
+JSON
+expect_exit 0 snapshot diff "$TMP/v1.json" "$TMP/after.json" --json >"$TMP/v1-diff.json"
+check_json diff "$TMP/v1-diff.json"
 
 printf '%s\n' '{broken' >"$TMP/invalid.json"
 python3 - "$TMP/before.json" "$TMP/unsupported.json" <<'PY'
@@ -116,5 +135,6 @@ expect_exit 1 snapshot diff "$TMP/before.json" "$TMP/invalid.json" --json >/dev/
 expect_exit 1 snapshot diff "$TMP/before.json" "$TMP/unsupported.json" --json >/dev/null
 expect_exit 2 unknown-command >/dev/null
 expect_exit 2 list --provider nonexistent_provider >/dev/null
+expect_exit 2 list --env-path "$TMP/does-not-exist" >/dev/null
 
 printf 'SweepPkg smoke checks passed.\n'

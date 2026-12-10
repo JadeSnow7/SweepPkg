@@ -5,7 +5,7 @@ import XCTest
 
 final class SweepPkgCLITests: XCTestCase {
     private let ids = ["homebrew_formula", "homebrew_cask", "npm", "pip", "gem", "cargo", "uv_tool"]
-    private let failed = "pip: scan failed: python3 exited with code 23: fixture error second line\n"
+    private let failed = #"^pip \[custom:[0-9a-f]+\]: scan failed: python3 exited with code 23: fixture error second line\n$"#
 
     private func fixture() throws -> CLIFixture {
         let fixture = try CLIFixture()
@@ -60,28 +60,32 @@ final class SweepPkgCLITests: XCTestCase {
 
     func testListOrdersVersionsAndSeparatesFailedScans() throws {
         let cli = try fixture()
-        let result = try cli.run(["list"])
+        let result = try cli.run(["list", "--current-env-only"])
         XCTAssertEqual(result.status, 0)
-        XCTAssertEqual(result.stderr, failed)
-        XCTAssertEqual(result.stdout, """
-            PROVIDER          NAME        VERSION
-            homebrew_formula  OpenSSL     10
-            homebrew_formula  OpenSSL     2
-            homebrew_formula  zeta        1
-            npm               typescript  5
-
-            """)
-        let filtered = try cli.run(["list", "--provider", "npm"])
+        XCTAssertNotNil(result.stderr.range(of: failed, options: .regularExpression), result.stderr)
+        let npmLabel = "custom (\(cli.directory.lastPathComponent))"
+        let rows = result.stdout.split(whereSeparator: \.isNewline).map {
+            $0.components(separatedBy: "  ").filter { !$0.isEmpty }.map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        XCTAssertEqual(rows, [
+            ["PROVIDER", "ENVIRONMENT", "NAME", "VERSION"],
+            ["homebrew_formula", "homebrew", "OpenSSL", "10"],
+            ["homebrew_formula", "homebrew", "OpenSSL", "2"],
+            ["homebrew_formula", "homebrew", "zeta", "1"],
+            ["npm", npmLabel, "typescript", "5"],
+        ])
+        let filtered = try cli.run(["list", "--provider", "npm", "--current-env-only"])
         XCTAssertEqual(filtered.status, 0)
         XCTAssertEqual(filtered.stderr, "")
-        XCTAssertEqual(filtered.stdout, "PROVIDER  NAME        VERSION\nnpm       typescript  5\n")
+        let header = "ENVIRONMENT".padding(toLength: npmLabel.count, withPad: " ", startingAt: 0)
+        XCTAssertEqual(filtered.stdout, "PROVIDER  \(header)  NAME        VERSION\nnpm       \(npmLabel)  typescript  5\n")
     }
 
     func testListAndSearchJSONRetainFailedProviders() throws {
         let cli = try fixture()
         let selection = ["--provider", "pip", "--provider", "homebrew_formula", "--provider", "pip"]
         for command in [["list"], ["search", "eNs"]] {
-            let json = try cli.run(command + selection + ["--json"]).jsonObject()
+            let json = try cli.run(command + selection + ["--current-env-only", "--json"]).jsonObject()
             XCTAssertEqual(json["kind"] as? String, command.first)
             XCTAssertEqual(json["query"] as? String, command.dropFirst().first)
             let records = try XCTUnwrap(json["providers"] as? [[String: Any]])
@@ -100,20 +104,85 @@ final class SweepPkgCLITests: XCTestCase {
     }
 
     func testSearchTextAndMissingProviderFormatting() throws {
-        let result = try fixture().run(["search", "eNs"])
+        let result = try fixture().run(["search", "eNs", "--current-env-only"])
         XCTAssertEqual(result.status, 0)
-        XCTAssertEqual(result.stderr, failed)
+        XCTAssertNotNil(result.stderr.range(of: failed, options: .regularExpression), result.stderr)
         XCTAssertEqual(result.stdout, """
-            PROVIDER          NAME     VERSION
-            homebrew_formula  OpenSSL  10
-            homebrew_formula  OpenSSL  2
+            PROVIDER          ENVIRONMENT  NAME     VERSION
+            homebrew_formula  homebrew     OpenSSL  10
+            homebrew_formula  homebrew     OpenSSL  2
 
             """)
         let absent = ProviderScanRecord(.notInstalled(providerID: "gem", displayName: "Ruby Gems"))
-        XCTAssertEqual(TextFormatter.diagnostic(absent), "gem: not installed")
-        XCTAssertEqual(TextFormatter.packages([absent]), "PROVIDER  NAME  VERSION")
+        XCTAssertEqual(TextFormatter.diagnostics(absent), ["gem: not installed"])
+        XCTAssertEqual(TextFormatter.packages([absent]), "PROVIDER  ENVIRONMENT  NAME  VERSION")
         let unavailable = ProviderAvailability(GemProvider(toolFinder: { _ in nil }))
         XCTAssertEqual(TextFormatter.providers([unavailable]), "ID   NAME       AVAILABLE  EXECUTABLE\ngem  Ruby Gems  no         -")
+    }
+
+    func testDiagnosticsReportIndividualEnvironmentsAndFallBackToProvider() {
+        let failed = EnvironmentScanResult(
+            id: "venv:failed", label: "failed", kind: .venv, executablePath: "/failed/bin/python3",
+            status: .failed("first line\nsecond line")
+        )
+        let warned = EnvironmentScanResult(
+            id: "venv:warned", label: "warned", kind: .venv, executablePath: "/warned/bin/python3",
+            status: .ok, warning: "first warning\nsecond warning"
+        )
+        let record = ProviderScanRecord(.init(
+            providerID: "pip", displayName: "pip", status: .ok, warning: "aggregate", environments: [failed, warned]
+        ))
+        XCTAssertEqual(TextFormatter.diagnostics(record), [
+            "pip [venv:failed]: scan failed: first line second line",
+            "pip [venv:warned]: warning: first warning second warning",
+        ])
+        let legacyFailure = ProviderScanRecord(.failed(providerID: "pip", displayName: "pip", error: "fixture failure"))
+        let legacyWarning = ProviderScanRecord(.init(providerID: "pip", displayName: "pip", status: .ok, warning: "fixture warning"))
+        XCTAssertEqual(TextFormatter.diagnostics(legacyFailure), ["pip: scan failed: fixture failure"])
+        XCTAssertEqual(TextFormatter.diagnostics(legacyWarning), ["pip: warning: fixture warning"])
+    }
+
+    func testMultiEnvironmentScanOptions() throws {
+        let cli = try fixture()
+        func makeVenv(_ path: String, package: String) throws -> String {
+            let root = cli.directory.appendingPathComponent(path, isDirectory: true)
+            let bin = root.appendingPathComponent("bin", isDirectory: true)
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            try Data().write(to: root.appendingPathComponent("pyvenv.cfg"))
+            let executable = bin.appendingPathComponent("python3")
+            let script = """
+                #!/bin/sh
+                printf '%s\\n' '[{"name":"\(package)","version":"1"}]'
+
+                """
+            try script.write(to: executable, atomically: false, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+            return executable.resolvingSymlinksInPath().path
+        }
+        let local = try makeVenv(".venv", package: "m16-local")
+        let explicit = try makeVenv("extra/.venv", package: "m16-extra")
+        let executable = try makeVenv("another/venv", package: "m16-another")
+        func environments(_ flags: [String]) throws -> [String] {
+            let json = try cli.run(["list", "--provider", "pip", "--json"] + flags).jsonObject()
+            XCTAssertEqual(json["schemaVersion"] as? Int, 2)
+            let providers = try XCTUnwrap(json["providers"] as? [[String: Any]])
+            let records = try XCTUnwrap(providers.first?["environments"] as? [[String: Any]])
+            return records.compactMap { $0["executablePath"] as? String }.map {
+                URL(fileURLWithPath: $0).resolvingSymlinksInPath().path
+            }
+        }
+        XCTAssertTrue(try environments([]).contains(local))
+        let withExtras = try environments(["--env-path", "extra", "--env-path", executable])
+        XCTAssertTrue(withExtras.contains(explicit))
+        XCTAssertTrue(withExtras.contains(executable))
+        let active = cli.directory.appendingPathComponent("python3")
+        XCTAssertEqual(try environments(["--current-env-only"]), [active.resolvingSymlinksInPath().path])
+
+        let result = try cli.run(["snapshot", "save", "current.json", "--provider", "pip", "--current-env-only"])
+        XCTAssertEqual(result.status, 0, result.stderr)
+        let snapshot = try SnapshotStore.load(from: cli.directory.appendingPathComponent("current.json"))
+        XCTAssertEqual(snapshot.schemaVersion, 2)
+        XCTAssertEqual(snapshot.providers.first?.environments?.map(\.executablePath), [active.path])
     }
 
     func testSaveAtomicallyReplacesFileAndCountsOnlySuccessfulProviders() throws {
@@ -122,7 +191,9 @@ final class SweepPkgCLITests: XCTestCase {
         let original = Data("previous contents".utf8)
         try original.write(to: file)
         let reader = try FileHandle(forReadingFrom: file)
-        let result = try cli.run(["snapshot", "save", "before.json", "--provider", "pip", "--provider", "npm", "--provider", "npm"])
+        let result = try cli.run([
+            "snapshot", "save", "before.json", "--current-env-only", "--provider", "pip", "--provider", "npm", "--provider", "npm",
+        ])
         XCTAssertEqual(result.status, 0)
         XCTAssertEqual(result.stdout, "")
         XCTAssertEqual(result.stderr, "saved 1 package from 1 provider to before.json\n")
@@ -147,11 +218,15 @@ final class SweepPkgCLITests: XCTestCase {
             )
             return .init(.init(providerID: "npm", displayName: "npm", status: .ok, packages: rows, environments: [environment]))
         }
-        let gem = ProviderScanRecord(.notInstalled(providerID: "gem", displayName: "Ruby Gems"))
-        let old = SnapshotDocument(scope: ["npm", "gem"], providers: [npm([("beta", "0"), ("alpha", "1")]), gem])
-        let new = SnapshotDocument(scope: ["npm", "gem"], providers: [
-            npm([("gamma", "4"), ("alpha", "2"), ("alpha", "1")]),
-            .init(.failed(providerID: "gem", displayName: "Ruby Gems", error: "fixture failure")),
+        func pip(_ status: PackageScanResult.Status) -> ProviderScanRecord {
+            let environment = EnvironmentScanResult(
+                id: "venv:deadbeef", label: "venv", kind: .venv, executablePath: "/fixture/bin/python3", status: status
+            )
+            return .init(.init(providerID: "pip", displayName: "pip", status: status, environments: [environment]))
+        }
+        let old = SnapshotDocument(scope: ["npm", "pip"], providers: [npm([("beta", "0"), ("alpha", "1")]), pip(.ok)])
+        let new = SnapshotDocument(scope: ["npm", "pip"], providers: [
+            npm([("gamma", "4"), ("alpha", "2"), ("alpha", "1")]), pip(.failed("fixture failure")),
         ])
         try SnapshotStore.save(old, to: cli.directory.appendingPathComponent("old.json"))
         try SnapshotStore.save(new, to: cli.directory.appendingPathComponent("new.json"))
@@ -160,10 +235,10 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(result.status, 0)
         XCTAssertEqual(result.stderr, "")
         XCTAssertEqual(result.stdout, """
-            + npm  gamma  4
-            - npm  beta   0
-            ~ npm  alpha  1 -> 1, 2
-            ? gem  availability_changed (both)
+            + npm [default]        gamma  4
+            - npm [default]        beta   0
+            ~ npm [default]        alpha  1 -> 1, 2
+            ? pip [venv:deadbeef]  scan_failed (after)
 
             """)
         let json = try cli.run(args + ["--json"]).jsonObject()
@@ -175,12 +250,46 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(changes.compactMap { $0["kind"] as? String }, ["changed", "removed", "added"])
         XCTAssertEqual(changes.compactMap { $0["environment"] as? String }, ["default", "default", "default"])
         XCTAssertEqual(changes.first?["after"] as? [String], ["1", "2"])
-        XCTAssertEqual((json["incomparable"] as? [[String: String]])?.first?["side"], "both")
+        let problem = (json["incomparable"] as? [[String: String]])?.first
+        XCTAssertEqual(problem?["environment"], "venv:deadbeef")
+        XCTAssertEqual(problem?["reason"], "scan_failed")
+        XCTAssertEqual(problem?["side"], "after")
 
         let unchanged = try cli.run(["snapshot", "diff", "old.json", "old.json"])
         XCTAssertEqual(unchanged.status, 0)
         XCTAssertEqual(unchanged.stdout, "no changes\n")
         XCTAssertEqual(unchanged.stderr, "")
+    }
+
+    func testDiffComparesV1SnapshotWithV2Snapshot() throws {
+        let cli = try fixture()
+        let save = try cli.run(["snapshot", "save", "v2.json", "--provider", "npm", "--current-env-only"])
+        XCTAssertEqual(save.status, 0, save.stderr)
+        let modern = try SnapshotStore.load(from: cli.directory.appendingPathComponent("v2.json"))
+        let environment = try XCTUnwrap(modern.providers.first?.environments?.first)
+        let legacy: [String: Any] = [
+            "schemaVersion": 1, "kind": "snapshot", "generatedAt": "2026-12-10T08:00:00Z",
+            "tool": ["name": "sweep-pkg", "version": "0.1.0"],
+            "host": ["os": "macOS", "osVersion": "13.0", "arch": "arm64"],
+            "scope": ["npm"],
+            "providers": [[
+                "id": "npm", "displayName": "npm Global", "status": "ok", "complete": true, "scanDurationMs": 0,
+                "executablePath": environment.executablePath, "packages": [["name": "typescript", "version": "4"]],
+            ]],
+        ]
+        try JSONSerialization.data(withJSONObject: legacy).write(to: cli.directory.appendingPathComponent("v1.json"))
+        let args = ["snapshot", "diff", "v1.json", "v2.json"]
+        let result = try cli.run(args)
+        XCTAssertEqual(result.status, 0, result.stderr)
+        XCTAssertEqual(result.stdout, "~ npm [\(environment.id)]  typescript  4 -> 5\n")
+        let json = try cli.run(args + ["--json"]).jsonObject()
+        XCTAssertEqual(json["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(json["kind"] as? String, "diff")
+        XCTAssertEqual(json["summary"] as? [String: Int], ["added": 0, "removed": 0, "changed": 1, "incomparable": 0])
+        let changes = try XCTUnwrap(json["changes"] as? [[String: Any]])
+        XCTAssertEqual(changes.first?["environment"] as? String, environment.id)
+        XCTAssertEqual(changes.first?["before"] as? [String], ["4"])
+        XCTAssertEqual(changes.first?["after"] as? [String], ["5"])
     }
 
     func testSnapshotErrorsExitOne() throws {
@@ -237,6 +346,13 @@ final class SweepPkgCLITests: XCTestCase {
             XCTAssertEqual(result.status, 2)
             XCTAssertEqual(result.stdout, "")
             for id in ["nonexistent"] + ids { XCTAssertTrue(result.stderr.contains(id)) }
+            let path = cli.directory.appendingPathComponent("does-not-exist").path
+            for missing in [path, "does-not-exist"] {
+                let invalid = try cli.run(command + ["--env-path", ".", "--env-path", missing])
+                XCTAssertEqual(invalid.status, 2)
+                XCTAssertEqual(invalid.stdout, "")
+                XCTAssertTrue(invalid.stderr.contains("Environment path does not exist: '\(missing)'."))
+            }
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: cli.calls.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: cli.directory.appendingPathComponent("out").path))
