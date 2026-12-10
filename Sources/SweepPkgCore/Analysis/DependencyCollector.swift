@@ -173,7 +173,7 @@ private func npmRecord(at file: URL) throws -> PackageDependencyInfo {
     return PackageDependencyInfo(directDependencies: Array(dependencies.keys))
 }
 
-private struct PipMetadata {
+struct PipMetadata {
     let name: String
     let version: String?
     let info: PackageDependencyInfo
