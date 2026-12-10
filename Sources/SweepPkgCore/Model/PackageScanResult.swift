@@ -15,11 +15,13 @@ public struct PackageScanResult: Sendable {
     public let warning: String?
     public let isComplete: Bool
     public let executablePath: String?
+    public let environments: [EnvironmentScanResult]
 
     public init(
         providerID: String, displayName: String, status: Status,
         packages: [Package] = [], scanDuration: TimeInterval = 0,
-        warning: String? = nil, isComplete: Bool = true, executablePath: String? = nil
+        warning: String? = nil, isComplete: Bool = true, executablePath: String? = nil,
+        environments: [EnvironmentScanResult] = []
     ) {
         self.providerID = providerID
         self.displayName = displayName
@@ -29,6 +31,7 @@ public struct PackageScanResult: Sendable {
         self.warning = warning
         self.isComplete = isComplete
         self.executablePath = executablePath
+        self.environments = environments
     }
 
     public static func notInstalled(providerID: String, displayName: String) -> Self {

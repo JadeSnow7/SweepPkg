@@ -6,10 +6,16 @@ public struct Package: Identifiable, Hashable, Sendable {
     public let providerID: String
     public let installPath: String?
     public let size: Int64?
+    public let environmentId: String?
+    public let environmentLabel: String?
+    public let fingerprint: String?
+    public let instanceId: String?
 
     public init(
         name: String, version: String, providerID: String,
-        installPath: String? = nil, size: Int64? = nil
+        installPath: String? = nil, size: Int64? = nil,
+        environmentId: String? = nil, environmentLabel: String? = nil,
+        fingerprint: String? = nil, instanceId: String? = nil
     ) {
         self.id = "\(providerID)_\(name)"
         self.name = name
@@ -17,5 +23,9 @@ public struct Package: Identifiable, Hashable, Sendable {
         self.providerID = providerID
         self.installPath = installPath
         self.size = size
+        self.environmentId = environmentId
+        self.environmentLabel = environmentLabel
+        self.fingerprint = fingerprint
+        self.instanceId = instanceId
     }
 }
