@@ -28,17 +28,31 @@ final class CLIFixture {
               *) exit 99 ;;
             esac
             """)
-        try script("npm", """
-            case "$*" in
-              'ls -g --depth=0 --json') echo '{"dependencies":{"typescript":{"version":"5"}}}' ;;
-              'root -g') echo /npm ;;
-              *) exit 99 ;;
-            esac
-            """)
+        try installNpmPackages(["typescript": [:]])
         try script("python3", "printf '%s\\n' 'fixture error' 'second line' >&2; exit 23")
         try script("gem", "exit 0")
         try script("cargo", "exit 0")
         try script("uv", "exit 0")
+    }
+
+    func installNpmPackages(_ packages: [String: [String: String]]) throws {
+        let root = directory.appendingPathComponent("node_modules")
+        for (name, dependencies) in packages {
+            let path = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+            try JSONSerialization.data(withJSONObject: ["dependencies": dependencies])
+                .write(to: path.appendingPathComponent("package.json"))
+        }
+        let installed = packages.mapValues { _ in ["version": "5"] }
+        let listing = try JSONSerialization.data(withJSONObject: ["dependencies": installed])
+        try listing.write(to: directory.appendingPathComponent("npm-list.json"))
+        try script("npm", """
+            case "$*" in
+              'ls -g --depth=0 --json') /bin/cat '\(directory.path)/npm-list.json' ;;
+              'root -g') echo '\(root.path)' ;;
+              *) exit 99 ;;
+            esac
+            """)
     }
 
     private func script(_ name: String, _ body: String) throws {

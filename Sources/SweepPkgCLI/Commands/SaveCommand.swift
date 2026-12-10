@@ -8,8 +8,14 @@ struct SaveCommand: AsyncParsableCommand {
     @Argument(help: "Destination snapshot file.") var file: String
     @OptionGroup var selection: ProviderOptions
 
+    @Flag(name: .customLong("no-deps"), help: "Skip collecting lightweight dependency metadata.")
+    var noDeps = false
+
     func run() async throws {
-        let providers = try await selection.scan()
+        let results = try await selection.scanResults()
+        let deps = noDeps ? nil : await DependencyCollector().collect(for: results)
+        deps?.warnings.forEach(CLIOutput.error)
+        let providers = results.map { ProviderScanRecord($0, dependencies: deps) }
         let snapshot = SnapshotDocument(scope: providers.map(\.id), providers: providers)
         try SnapshotStore.save(snapshot, to: URL(fileURLWithPath: file))
         let count = providers.reduce(0) { $0 + $1.packages.count }

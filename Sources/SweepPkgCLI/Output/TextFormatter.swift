@@ -1,3 +1,4 @@
+import Foundation
 import SweepPkgCore
 
 enum TextFormatter {
@@ -63,11 +64,85 @@ enum TextFormatter {
                 }
             }
         }
+        for change in diff.dependencyChanges ?? [] {
+            let name = providerName(change.provider, environment: change.environment)
+            let deltas = change.added.map { "+" + $0 } + change.removed.map { "-" + $0 }
+            rows.append(["~ " + name, change.name, "deps: " + deltas.joined(separator: ", ")])
+        }
         for problem in diff.incomparable {
             let name = providerName(problem.provider, environment: problem.environment)
             rows.append(["? " + name, "\(problem.reason.rawValue) (\(problem.side.rawValue))"])
         }
         return rows.isEmpty ? "no changes" : table(rows)
+    }
+
+    static func deps(_ document: DepsDocument) -> String {
+        func names(_ values: [String]) -> String {
+            values.isEmpty ? "none" : values.joined(separator: ", ")
+        }
+        if let query = document.query, let matches = document.matches {
+            if matches.isEmpty { return "No matching package found for '\(query)'." }
+            return matches.map { match in
+                """
+                \(providerName(match.provider, environment: match.environment))  \(match.name)  \(match.version)
+                  Direct dependencies: \(names(match.directDependencies))
+                  Transitive dependencies: \(names(match.transitiveDependencies))
+                  Unresolved dependencies: \(names(match.unresolvedDependencies))
+                  Direct dependents: \(names(match.directDependents))
+                  Transitive dependents: \(names(match.transitiveDependents))
+                  Safe to remove: \(match.isSafeToRemove ? "yes" : "no")
+                """
+            }.joined(separator: "\n\n")
+        }
+        let summary = document.summary
+        let rows = (document.leaves ?? []).map {
+            [$0.provider, $0.environmentLabel ?? $0.environment ?? "-", $0.name, $0.version, names($0.directDependencies)]
+        }
+        return "\(summary.leafCount) top-level packages, \(summary.totalPackages) packages, \(summary.totalEdges) dependency edges\n"
+            + table([["PROVIDER", "ENVIRONMENT", "NAME", "VERSION", "DIRECT DEPENDENCIES"]] + rows)
+    }
+
+    static func duplicates(_ document: DuplicatesDocument) -> String {
+        guard !document.groups.isEmpty else { return "No duplicate packages found." }
+        return document.groups.map { group in
+            let rows = group.instances.map {
+                [$0.provider, $0.environmentLabel ?? $0.environment ?? "-", $0.version, $0.installPath ?? "-"]
+            }
+            return "\(group.normalizedName)  \(group.kind.rawValue)  \(group.reason.rawValue)\n"
+                + table([["PROVIDER", "ENVIRONMENT", "VERSION", "INSTALL PATH"]] + rows)
+        }.joined(separator: "\n\n")
+    }
+
+    static func doctor(_ document: DoctorDocument) -> String {
+        let summary = document.summary
+        if document.issues.isEmpty {
+            return "No broken paths found (checked \(summary.checkedPackages) packages, \(summary.checkedEnvironments) environments)."
+        }
+        return table([["ISSUE", "PROVIDER", "ENVIRONMENT", "NAME", "VERSION", "PATH"]] + document.issues.map {
+            [$0.issue.rawValue, $0.provider, $0.environment ?? "-", $0.name ?? "-", $0.version ?? "-", $0.path]
+        })
+    }
+
+    static func size(_ document: SizeDocument) -> String {
+        func bytes(_ count: Int64?) -> String {
+            guard let count else { return "-" }
+            guard count >= 1000 else { return "\(count) B" }
+            var value = Double(count)
+            for unit in ["KB", "MB", "GB", "TB", "PB", "EB"] {
+                value /= 1000
+                if value < 1000 { return String(format: "%.1f %@", value, unit) }
+            }
+            preconditionFailure("Int64 byte count exceeds exabyte range")
+        }
+        let providers = table([["PROVIDER", "PACKAGES", "SIZE"]] + document.byProvider.map {
+            [$0.provider, String($0.packageCount), bytes($0.totalBytes)]
+        })
+        let packages = table([["PROVIDER", "ENVIRONMENT", "NAME", "VERSION", "OWN", "EXCLUSIVE", "SHARED", "CLOSURE"]]
+            + document.packages.map {
+                [$0.provider, $0.environmentLabel ?? $0.environment ?? "-", $0.name, $0.version,
+                 bytes($0.ownBytes), bytes($0.exclusiveBytes), bytes($0.sharedBytes), bytes($0.closureBytes)]
+            })
+        return "\(providers)\n\n\(packages)\n\nTotal (deduplicated): \(bytes(document.summary.totalBytes))"
     }
 
     private static func table(_ rows: [[String]]) -> String {

@@ -16,6 +16,12 @@ enum CLIOutput {
         FileHandle.standardError.write(Data((message + "\n").utf8))
     }
 
+    static func scanDiagnostics(_ results: [PackageScanResult]) {
+        for result in results {
+            TextFormatter.diagnostics(ProviderScanRecord(result)).forEach(error)
+        }
+    }
+
     static func packages(_ providers: [ProviderScanRecord]) throws {
         try text(TextFormatter.packages(providers))
         for provider in providers {

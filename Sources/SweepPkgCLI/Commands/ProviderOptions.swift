@@ -15,6 +15,10 @@ struct ProviderOptions: ParsableArguments {
     var currentEnvOnly = false
 
     func scan() async throws -> [ProviderScanRecord] {
+        try await scanResults().map { ProviderScanRecord($0) }
+    }
+
+    func scanResults() async throws -> [PackageScanResult] {
         let scanner = PackageScanner.shared
         let ids = await scanner.availableProviderIDs()
         if let unknown = provider.first(where: { !ids.contains($0) }) {
@@ -31,6 +35,6 @@ struct ProviderOptions: ParsableArguments {
         return await scanner.scan(
             providerIDs: provider.isEmpty ? ids : provider,
             options: ScanOptions(includeMultipleEnvironments: !currentEnvOnly, extraEnvironmentPaths: envPath)
-        ).map(ProviderScanRecord.init)
+        )
     }
 }

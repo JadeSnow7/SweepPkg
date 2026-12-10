@@ -35,14 +35,14 @@ check_json() {
 import json
 import sys
 
-kind, path = sys.argv[1:]
+kind, path, *options = sys.argv[1:]
 with open(path, encoding="utf-8") as source:
     document = json.load(source)
 
 assert type(document["schemaVersion"]) is int and document["schemaVersion"] == 2, path
 assert document["kind"] == kind, path
 
-if kind != "diff":
+if kind in {"providers", "list", "search", "snapshot"}:
     providers = document["providers"]
     assert isinstance(providers, list), path
     default_ids = ["homebrew_formula", "homebrew_cask", "npm", "pip", "gem", "cargo", "uv_tool"]
@@ -59,6 +59,8 @@ if kind != "diff":
             assert isinstance(provider["environments"], list), path
             assert isinstance(provider["packages"], list), path
             for package in provider["packages"]:
+                if "no-deps" in options:
+                    assert "dependencies" not in package, path
                 for field in ("name", "version", "environmentId", "fingerprint", "instanceId"):
                     assert isinstance(package[field], str), (path, field)
 
@@ -68,6 +70,15 @@ elif kind == "snapshot":
     assert document["scope"] == default_ids, path
     for field in ("os", "osVersion", "arch"):
         assert isinstance(document["host"][field], str), path
+elif kind in {"deps", "duplicates", "doctor", "size"}:
+    assert isinstance(document["summary"], dict), path
+    fields = {"deps": ["leaves"], "duplicates": ["groups"], "doctor": ["issues"], "size": ["packages", "byProvider"]}
+    for field in fields[kind]:
+        assert isinstance(document[field], list), (path, field)
+    if kind == "doctor":
+        assert document["source"] == "snapshot", path
+    if kind == "size":
+        assert len(document["packages"]) <= 5, path
 elif kind == "diff":
     for field in ("before", "after", "summary"):
         assert isinstance(document[field], dict), path
@@ -97,6 +108,19 @@ for snapshot in "$TMP/before.json" "$TMP/after.json"; do
     fi
     check_json snapshot "$snapshot"
 done
+
+for kind in deps duplicates; do
+    expect_exit 0 "$kind" --current-env-only --json >"$TMP/$kind.json"
+    check_json "$kind" "$TMP/$kind.json"
+done
+expect_exit 0 doctor --snapshot "$TMP/before.json" --json >"$TMP/doctor.json"
+check_json doctor "$TMP/doctor.json"
+expect_exit 0 size --current-env-only --top 5 --json >"$TMP/size.json"
+check_json size "$TMP/size.json"
+expect_exit 0 snapshot save "$TMP/nodeps.json" --current-env-only --no-deps >/dev/null
+check_json snapshot "$TMP/nodeps.json" no-deps
+expect_exit 2 size --top 0 >/dev/null
+expect_exit 2 deps foo --leaves >/dev/null
 
 expect_exit 0 snapshot diff "$TMP/before.json" "$TMP/after.json" --json >"$TMP/diff.json"
 check_json diff "$TMP/diff.json"

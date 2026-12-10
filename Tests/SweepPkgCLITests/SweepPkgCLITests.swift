@@ -292,6 +292,107 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(changes.first?["after"] as? [String], ["5"])
     }
 
+    func testDependencyQueryAndLeaves() throws {
+        let cli = try fixture()
+        try cli.installNpmPackages(["app": ["lib": "5", "external": "1"], "lib": ["base": "5"], "base": [:]])
+        let args = ["deps", "--provider", "npm", "--current-env-only"]
+        let query = try cli.run(args + ["app", "--json"]).jsonObject()
+        let match = try XCTUnwrap((query["matches"] as? [[String: Any]])?.first)
+        XCTAssertEqual(match["directDependencies"] as? [String], ["lib"])
+        XCTAssertEqual(match["transitiveDependencies"] as? [String], ["base", "lib"])
+        XCTAssertEqual(match["unresolvedDependencies"] as? [String], ["external"])
+        let impact = try cli.run(args + ["base"])
+        XCTAssertEqual(impact.status, 0)
+        for line in ["Direct dependents: lib", "Transitive dependents: app, lib", "Safe to remove: no"] {
+            XCTAssertTrue(impact.stdout.contains(line), impact.stdout)
+        }
+        for flags in [[], ["--leaves"]] {
+            let json = try cli.run(args + flags + ["--json"]).jsonObject()
+            XCTAssertEqual((json["leaves"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["app"])
+            let text = try cli.run(args + flags)
+            XCTAssertTrue(text.stdout.contains("DIRECT DEPENDENCIES"))
+            XCTAssertTrue(text.stdout.contains("app"))
+        }
+        XCTAssertEqual(try cli.run(args + ["unknown"]).stdout, "No matching package found for 'unknown'.\n")
+        XCTAssertEqual(try cli.run(args + ["app", "--leaves"]).status, 2)
+    }
+
+    func testDuplicateOutput() throws {
+        let cli = try fixture()
+        let args = ["duplicates", "--current-env-only", "--provider", "homebrew_formula"]
+        let json = try cli.run(args + ["--json"]).jsonObject()
+        let group = try XCTUnwrap((json["groups"] as? [[String: Any]])?.first)
+        XCTAssertEqual(group["normalizedName"] as? String, "openssl")
+        XCTAssertEqual(group["reason"] as? String, "multi_version")
+        let text = try cli.run(args)
+        XCTAssertTrue(text.stdout.contains("openssl  same_ecosystem  multi_version"))
+        XCTAssertTrue(text.stdout.contains("INSTALL PATH"))
+        XCTAssertEqual(try cli.run(["duplicates", "--provider", "npm", "--current-env-only"]).stdout, "No duplicate packages found.\n")
+    }
+
+    func testDoctorLiveAndOffline() throws {
+        let cli = try fixture()
+        let selection = ["--provider", "npm", "--current-env-only"]
+        let live = try cli.run(["doctor", "--json"] + selection).jsonObject()
+        XCTAssertEqual(live["source"] as? String, "live")
+        XCTAssertEqual((live["summary"] as? [String: Int])?["issueCount"], 0)
+        XCTAssertTrue(try cli.run(["doctor"] + selection).stdout.contains("No broken paths found"))
+        XCTAssertEqual(try cli.run(["snapshot", "save", "old.json"] + selection).status, 0)
+        try FileManager.default.removeItem(at: cli.directory.appendingPathComponent("node_modules/typescript"))
+        let args = ["doctor", "--snapshot", "old.json"]
+        let json = try cli.run(args + ["--json"]).jsonObject()
+        XCTAssertEqual(json["source"] as? String, "snapshot")
+        XCTAssertEqual(json["snapshotFile"] as? String, "old.json")
+        let issues = try XCTUnwrap(json["issues"] as? [[String: Any]])
+        XCTAssertEqual(issues.compactMap { $0["issue"] as? String }, ["missing_install_path"])
+        XCTAssertTrue(try cli.run(args).stdout.contains("node_modules/typescript"))
+        XCTAssertEqual(try cli.run(["doctor", "--snapshot", "missing"]).status, 1)
+        try Data(#"{"schemaVersion":99}"#.utf8).write(to: cli.directory.appendingPathComponent("future"))
+        XCTAssertEqual(try cli.run(["doctor", "--snapshot", "future"]).status, 1)
+        for flags in [["--provider", "npm"], ["--env-path", "."], ["--current-env-only"]] {
+            XCTAssertEqual(try cli.run(args + flags).status, 2)
+        }
+    }
+
+    func testSizeTopPreservesSummary() throws {
+        let cli = try fixture()
+        try cli.installNpmPackages(["app": ["lib": "5"], "lib": [:]])
+        try Data(repeating: 65, count: 65536).write(to: cli.directory.appendingPathComponent("node_modules/app/blob"))
+        let args = ["size", "--current-env-only", "--provider", "npm"]
+        let full = try cli.run(args + ["--json"]).jsonObject()
+        let top = try cli.run(args + ["--top", "1", "--json"]).jsonObject()
+        XCTAssertEqual(top["summary"] as? [String: Int], full["summary"] as? [String: Int])
+        XCTAssertEqual((top["summary"] as? [String: Int])?["measuredPackages"], 2)
+        XCTAssertEqual((top["packages"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["app"])
+        let text = try cli.run(args + ["--top", "1"])
+        for field in ["PACKAGES", "EXCLUSIVE", "SHARED", "CLOSURE", "Total (deduplicated)", "KB"] {
+            XCTAssertTrue(text.stdout.contains(field), text.stdout)
+        }
+        XCTAssertEqual(try cli.run(args + ["--top", "0"]).status, 2)
+    }
+
+    func testSnapshotDependencyOnlyDiffAndOptOut() throws {
+        let cli = try fixture()
+        let args = ["--provider", "npm", "--current-env-only"]
+        func save(_ file: String, extra: [String] = []) throws -> SnapshotDocument {
+            let result = try cli.run(["snapshot", "save", file] + args + extra)
+            XCTAssertEqual(result.status, 0, result.stderr)
+            return try SnapshotStore.load(from: cli.directory.appendingPathComponent(file))
+        }
+        try cli.installNpmPackages(["typescript": ["old": "1"]])
+        XCTAssertEqual(try save("before").providers.first?.packages.first?.dependencies, ["old"])
+        XCTAssertNil(try save("without", extra: ["--no-deps"]).providers.first?.packages.first?.dependencies)
+        try cli.installNpmPackages(["typescript": ["new": "1"]])
+        _ = try save("after")
+        let diff = ["snapshot", "diff", "before", "after"]
+        XCTAssertTrue(try cli.run(diff).stdout.contains("typescript  deps: +new, -old"))
+        let json = try cli.run(diff + ["--json"]).jsonObject()
+        let change = try XCTUnwrap((json["dependencyChanges"] as? [[String: Any]])?.first)
+        XCTAssertEqual(change["added"] as? [String], ["new"])
+        XCTAssertEqual(change["removed"] as? [String], ["old"])
+        XCTAssertEqual((json["changes"] as? [[String: Any]])?.count, 0)
+    }
+
     func testSnapshotErrorsExitOne() throws {
         let cli = try fixture()
         let file = cli.directory.appendingPathComponent("input")
