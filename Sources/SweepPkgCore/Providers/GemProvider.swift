@@ -44,7 +44,7 @@ public struct GemProvider: PackageProvider {
                     list.skipped += 1
                     continue
                 }
-                list.entries.append((String(fields[0]), String(version)))
+                list.entries.append(.init(name: String(fields[0]), version: String(version)))
             }
         }
     }

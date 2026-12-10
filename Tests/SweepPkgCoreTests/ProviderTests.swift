@@ -94,8 +94,8 @@ private struct Adapter: Sendable, CustomTestStringConvertible {
         ),
         Adapter(
             id: "pip", displayName: "pip (Python)", icon: "cube.box.fill", tool: "python3",
-            arguments: ["-m", "pip", "list", "--format=json"], auxiliary: nil, normal: "pip-list.json",
-            partial: "pip-skipped.json", skipped: 4, make: PipProvider.init, records: [("pip", "26.2.2", nil)]
+            arguments: ["-m", "pip", "list", "--format=json", "--verbose"], auxiliary: nil, normal: "pip-list.json",
+            partial: "pip-skipped.json", skipped: 4, make: PipProvider.init, records: [("pip", "26.2.2", "lib/site-packages")]
         ),
         Adapter(
             id: "gem", displayName: "Ruby Gems", icon: "diamond.fill", tool: "gem",
@@ -116,6 +116,8 @@ private func expectFailure(_ result: PackageScanResult, _ adapter: Adapter) {
     } else {
         Issue.record("Expected failure, got \(result.status)")
     }
+    #expect(result.environments.count == 1 && result.environments.first?.status == result.status)
+    #expect(result.environments.first?.isComplete == false)
     #expect(result.packages.isEmpty && !result.isComplete)
     #expect(result.executablePath == adapter.path && result.scanDuration > 0)
 }
@@ -131,13 +133,23 @@ struct ProviderTests {
         #expect(result.status == .ok && result.isComplete && result.warning == nil)
         #expect(result.providerID == adapter.id && result.displayName == adapter.displayName)
         #expect(result.executablePath == adapter.path && result.scanDuration > 0)
-        let expected = adapter.records.map { record in
-            Package(
-                name: record.name, version: record.version, providerID: adapter.id,
-                installPath: record.path.map { "/fixture/root/\($0)" }
-            )
+        let env = try #require(result.environments.first)
+        #expect(result.environments.count == 1 && env.status == .ok && env.isComplete)
+        #expect(env.executablePath == adapter.path && env.packages == result.packages)
+        let root = try #require(env.rootPath)
+        let normalizer = PathNormalizer(homeDir: NSHomeDirectory(), brewPrefix: adapter.tool == "brew" ? "/fixture/root" : nil)
+        let arch = HostInfo.current().arch
+        #expect(env.id == EnvironmentID.make(kind: env.kind, normalizedRootPath: normalizer.normalize(root), arch: arch))
+        #expect(result.packages.count == adapter.records.count)
+        for (package, record) in zip(result.packages, adapter.records) {
+            let path = record.path.map { "/fixture/root/\($0)" }
+            let identity = PackageIdentity.make(providerID: adapter.id, name: record.name, version: record.version,
+                normalizedPath: normalizer.normalize(path ?? root), arch: arch)
+            #expect(package.name == record.name && package.version == record.version && package.installPath == path)
+            #expect(package.environmentId == env.id && package.environmentLabel == env.label)
+            #expect(package.fingerprint == identity.instanceFingerprint && package.instanceId == identity.canonicalKey)
+            #expect(package.fingerprint?.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil)
         }
-        #expect(result.packages == expected)
         let commands = [adapter.arguments, adapter.auxiliary].compactMap { $0 }
         #expect(await runner.calls == commands.map { Runner.Call(executable: adapter.path, arguments: $0) })
     }
@@ -149,7 +161,7 @@ struct ProviderTests {
         #expect(provider.executablePath == nil)
         let result = await provider.scan()
         #expect(result.status == .notInstalled && result.isComplete && result.packages.isEmpty)
-        #expect(result.executablePath == nil && result.scanDuration == 0)
+        #expect(result.environments.isEmpty && result.executablePath == nil && result.scanDuration == 0)
         #expect(await runner.calls.isEmpty)
     }
 
@@ -233,7 +245,7 @@ struct ProviderTests {
     }
 
     @Test(arguments: Adapter.all)
-    fileprivate func caseInsensitiveSortBreaksTiesWithOriginalName(_ adapter: Adapter) async {
+    fileprivate func caseInsensitiveSortBreaksTiesWithVersionThenOriginalName(_ adapter: Adapter) async {
         let input: String
         switch adapter.tool {
         case "npm":
@@ -244,7 +256,7 @@ struct ProviderTests {
         default: input = "b 1\na 1\nA 9"
         }
         let result = await adapter.provider(Runner(output(Data(input.utf8)))).scan()
-        #expect(result.packages.map(\.name) == ["A", "a", "b"])
+        #expect(result.packages.map(\.name) == ["a", "A", "b"])
     }
 
     @Test(arguments: Adapter.withTextOutput)

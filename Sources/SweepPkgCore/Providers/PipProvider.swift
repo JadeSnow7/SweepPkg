@@ -8,7 +8,14 @@ public struct PipProvider: PackageProvider {
 
     public init(
         runner: any CommandRunning = ProcessRunner(config: .packageFinder),
-        toolFinder: @escaping @Sendable (String) -> URL? = ToolLocator.find
+        discoverer: any EnvironmentDiscovering = PythonEnvironmentDiscoverer()
+    ) {
+        command = ProviderCommand(tool: "python3", runner: runner, discoverer: discoverer)
+    }
+
+    public init(
+        runner: any CommandRunning = ProcessRunner(config: .packageFinder),
+        toolFinder: @escaping @Sendable (String) -> URL?
     ) {
         command = ProviderCommand(tool: "python3", runner: runner, toolFinder: toolFinder)
     }
@@ -16,8 +23,12 @@ public struct PipProvider: PackageProvider {
     public var executablePath: String? { command.executablePath }
 
     public func scan() async -> PackageScanResult {
+        await scan(options: ScanOptions())
+    }
+
+    public func scan(options: ScanOptions) async -> PackageScanResult {
         await command.scan(
-            id: id, displayName: displayName, arguments: ["-m", "pip", "list", "--format=json"],
+            options: options, id: id, displayName: displayName, arguments: ["-m", "pip", "list", "--format=json", "--verbose"],
             requiresZeroExit: true, parse: Self.parse
         )
     }
@@ -33,7 +44,8 @@ public struct PipProvider: PackageProvider {
                 list.skipped += 1
                 continue
             }
-            list.entries.append((name, version))
+            let location = fields["location"] as? String
+            list.entries.append(.init(name: name, version: version, location: location?.hasPrefix("/") == true ? location : nil))
         }
         return list
     }

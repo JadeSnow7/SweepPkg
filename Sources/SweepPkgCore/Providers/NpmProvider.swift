@@ -8,7 +8,14 @@ public struct NpmProvider: PackageProvider {
 
     public init(
         runner: any CommandRunning = ProcessRunner(config: .packageFinder),
-        toolFinder: @escaping @Sendable (String) -> URL? = ToolLocator.find
+        discoverer: any EnvironmentDiscovering = NodeEnvironmentDiscoverer()
+    ) {
+        command = ProviderCommand(tool: "npm", runner: runner, discoverer: discoverer)
+    }
+
+    public init(
+        runner: any CommandRunning = ProcessRunner(config: .packageFinder),
+        toolFinder: @escaping @Sendable (String) -> URL?
     ) {
         command = ProviderCommand(tool: "npm", runner: runner, toolFinder: toolFinder)
     }
@@ -16,8 +23,12 @@ public struct NpmProvider: PackageProvider {
     public var executablePath: String? { command.executablePath }
 
     public func scan() async -> PackageScanResult {
+        await scan(options: ScanOptions())
+    }
+
+    public func scan(options: ScanOptions) async -> PackageScanResult {
         await command.scan(
-            id: id, displayName: displayName, arguments: ["ls", "-g", "--depth=0", "--json"],
+            options: options, id: id, displayName: displayName, arguments: ["ls", "-g", "--depth=0", "--json"],
             rootArguments: ["root", "-g"], parse: Self.parse
         )
     }
@@ -34,7 +45,7 @@ public struct NpmProvider: PackageProvider {
                 list.skipped += 1
                 continue
             }
-            list.entries.append((name, version))
+            list.entries.append(.init(name: name, version: version))
         }
         return list
     }

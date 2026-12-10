@@ -17,7 +17,7 @@ public struct ToolLocator: Sendable {
         ]
     }()
 
-    private static func directories(in environment: [String: String], includingSbin: Bool) -> [String] {
+    private static func directories(in environment: [String: String], includingSbin: Bool, searchPaths: [String] = searchPaths) -> [String] {
         var directories = environment["PATH"]?.components(separatedBy: ":") ?? []
         directories += searchPaths
         if includingSbin {
@@ -34,20 +34,24 @@ public struct ToolLocator: Sendable {
     public static func find(
         _ name: String, environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL? {
-        let files = FileManager.default
-        for directory in directories(in: environment, includingSbin: false) {
+        find(name, environment: environment, searchPaths: searchPaths)
+    }
+
+    static func find(_ name: String, environment: [String: String], searchPaths: [String]) -> URL? {
+        for directory in directories(in: environment, includingSbin: false, searchPaths: searchPaths) {
             // An empty PATH component designates the current working directory.
             let base = URL(fileURLWithPath: directory.isEmpty ? "." : directory, isDirectory: true)
             let url = base.appendingPathComponent(name, isDirectory: false)
-            // stat checks the target type without changing the path returned for a symlink.
-            var info = stat()
-            if stat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
-                files.isExecutableFile(atPath: url.path)
-            {
-                return url
-            }
+            if isExecutableFile(url.path) { return url }
         }
         return nil
+    }
+
+    static func isExecutableFile(_ path: String) -> Bool {
+        // stat follows a symlink for the type check while preserving the executable path we return.
+        var info = stat()
+        return stat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG
+            && FileManager.default.isExecutableFile(atPath: path)
     }
 
     public static var packageFinderEnvironment: [String: String] {

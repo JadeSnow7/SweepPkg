@@ -54,7 +54,7 @@ private func parseHomebrew(_ result: CommandResult) -> ParsedPackageList? {
         guard let name = words.first else { return }
         if words.count == 1 { list.skipped += 1 }
         for version in words.dropFirst() {
-            list.entries.append((String(name), String(version)))
+            list.entries.append(.init(name: String(name), version: String(version)))
         }
     }
 }

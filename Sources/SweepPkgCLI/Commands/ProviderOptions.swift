@@ -11,6 +11,9 @@ struct ProviderOptions: ParsableArguments {
         if let unknown = provider.first(where: { !ids.contains($0) }) {
             throw ValidationError("Unknown provider '\(unknown)'. Available providers: \(ids.joined(separator: ", ")).")
         }
-        return await scanner.scan(providerIDs: provider.isEmpty ? ids : provider).map(ProviderScanRecord.init)
+        // The v1 CLI and snapshot format describe a single environment per provider.
+        return await scanner.scan(
+            providerIDs: provider.isEmpty ? ids : provider, options: ScanOptions(includeMultipleEnvironments: false)
+        ).map(ProviderScanRecord.init)
     }
 }
