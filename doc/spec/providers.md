@@ -1,6 +1,6 @@
 # 规格：扫描适配器与多环境发现
 
-- 状态：已确认
+- 状态：已实现
 - 适用阶段：M0 + M1
 - 相关：[../architecture.md](../architecture.md)、[json-output.md](json-output.md)、[../decisions/0004-m1-tech-decisions.md](../decisions/0004-m1-tech-decisions.md)
 
