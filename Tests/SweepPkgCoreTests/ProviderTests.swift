@@ -1,0 +1,287 @@
+import Foundation
+import SweepPkgCore
+import Testing
+
+private func fixture(_ name: String) throws -> Data {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
+    return try Data(contentsOf: url)
+}
+
+private func output(
+    _ data: Data = Data(), code: Int32 = 0, reason: TerminationReason = .exit,
+    truncated: Bool = false, incomplete: Bool = false, diagnostic: String = ""
+) -> CommandResult {
+    CommandResult(
+        exitCode: reason == .exit ? code : nil, terminationStatus: nil, stdout: data, stderr: Data(diagnostic.utf8),
+        stdoutTruncated: truncated, stderrTruncated: false, outputMayBeIncomplete: incomplete, reason: reason
+    )
+}
+
+private actor Runner: CommandRunning {
+    struct Call: Equatable {
+        let executable: String
+        let arguments: [String]
+    }
+
+    private let main: CommandResult
+    private let auxiliary: CommandResult
+    private(set) var calls: [Call] = []
+
+    init(_ main: CommandResult, auxiliary: CommandResult = output(Data("/fixture/root\n".utf8))) {
+        self.main = main
+        self.auxiliary = auxiliary
+    }
+
+    func run(executable: String, arguments: [String], environment: [String: String]) async -> CommandResult {
+        #expect(environment == ToolLocator.packageFinderEnvironment)
+        calls.append(Call(executable: executable, arguments: arguments))
+        return calls.count == 1 ? main : auxiliary
+    }
+}
+
+private struct Adapter: Sendable, CustomTestStringConvertible {
+    let id: String
+    let displayName: String
+    let icon: String
+    let tool: String
+    let arguments: [String]
+    let auxiliary: [String]?
+    let normal: String
+    let partial: String
+    let skipped: Int
+    let make: @Sendable (any CommandRunning, @escaping @Sendable (String) -> URL?) -> any PackageProvider
+    let records: [(name: String, version: String, path: String?)]
+
+    var testDescription: String { id }
+    var path: String { "/virtual tools/bin/\(tool)" }
+
+    func provider(_ runner: Runner) -> any PackageProvider {
+        make(runner) { name in
+            #expect(name == tool)
+            return URL(fileURLWithPath: path)
+        }
+    }
+
+    static let all = [
+        Adapter(
+            id: "homebrew_formula", displayName: "Homebrew Formulae", icon: "mug.fill", tool: "brew",
+            arguments: ["list", "--formula", "--versions"], auxiliary: ["--prefix"], normal: "brew-formula.txt",
+            partial: "brew-skipped.txt", skipped: 2, make: HomebrewFormulaProvider.init,
+            records: [
+                ("ada-url", "4.1.1_1", "Cellar/ada-url/4.1.1_1"), ("bash", "5.3.10", "Cellar/bash/5.3.10"),
+                ("bash", "5.3.20", "Cellar/bash/5.3.20"), ("gh", "2.106.1", "Cellar/gh/2.106.1"),
+            ]
+        ),
+        Adapter(
+            id: "homebrew_cask", displayName: "Homebrew Casks", icon: "macwindow", tool: "brew",
+            arguments: ["list", "--cask", "--versions"], auxiliary: ["--prefix"], normal: "brew-cask.txt",
+            partial: "brew-skipped.txt", skipped: 2, make: HomebrewCaskProvider.init,
+            records: [
+                ("iterm2", "3.5.10", "Caskroom/iterm2/3.5.10"), ("iterm2", "3.5.2", "Caskroom/iterm2/3.5.2"),
+                ("visual-studio-code", "1.96.0", "Caskroom/visual-studio-code/1.96.0"),
+            ]
+        ),
+        Adapter(
+            id: "npm", displayName: "npm Global", icon: "shippingbox.fill", tool: "npm",
+            arguments: ["ls", "-g", "--depth=0", "--json"], auxiliary: ["root", "-g"], normal: "npm-list.json",
+            partial: "npm-skipped.json", skipped: 4, make: NpmProvider.init,
+            records: [
+                ("@anthropic-ai/claude-code", "2.1.126", "@anthropic-ai/claude-code"), ("pnpm", "10.34.6", "pnpm"),
+            ]
+        ),
+        Adapter(
+            id: "pip", displayName: "pip (Python)", icon: "cube.box.fill", tool: "python3",
+            arguments: ["-m", "pip", "list", "--format=json"], auxiliary: nil, normal: "pip-list.json",
+            partial: "pip-skipped.json", skipped: 4, make: PipProvider.init, records: [("pip", "26.2.2", nil)]
+        ),
+        Adapter(
+            id: "gem", displayName: "Ruby Gems", icon: "diamond.fill", tool: "gem",
+            arguments: ["list", "--local"], auxiliary: ["env", "gemdir"], normal: "gem-list.txt",
+            partial: "gem-skipped.txt", skipped: 4, make: GemProvider.init,
+            records: [
+                ("bundler", "4.1.0", "gems/bundler-4.1.0"), ("bundler", "4.2.0", "gems/bundler-4.2.0"),
+                ("CFPropertyList", "3.0.8", "gems/CFPropertyList-3.0.8"),
+                ("nokogiri", "1.15.0", "gems/nokogiri-1.15.0"), ("nokogiri", "1.16.0", "gems/nokogiri-1.16.0"),
+            ]
+        ),
+    ]
+}
+
+private func expectFailure(_ result: PackageScanResult, _ adapter: Adapter) {
+    if case .failed(let message) = result.status {
+        #expect(!message.isEmpty)
+    } else {
+        Issue.record("Expected failure, got \(result.status)")
+    }
+    #expect(result.packages.isEmpty && !result.isComplete)
+    #expect(result.executablePath == adapter.path && result.scanDuration > 0)
+}
+
+struct ProviderTests {
+    @Test(arguments: Adapter.all)
+    fileprivate func normalOutputAndExactCommands(_ adapter: Adapter) async throws {
+        let runner = Runner(output(try fixture(adapter.normal)))
+        let provider = adapter.provider(runner)
+        #expect(provider.executablePath == adapter.path && provider.id == adapter.id)
+        #expect(provider.displayName == adapter.displayName && provider.iconName == adapter.icon)
+        let result = await provider.scan()
+        #expect(result.status == .ok && result.isComplete && result.warning == nil)
+        #expect(result.providerID == adapter.id && result.displayName == adapter.displayName)
+        #expect(result.executablePath == adapter.path && result.scanDuration > 0)
+        let expected = adapter.records.map { record in
+            Package(
+                name: record.name, version: record.version, providerID: adapter.id,
+                installPath: record.path.map { "/fixture/root/\($0)" }
+            )
+        }
+        #expect(result.packages == expected)
+        let commands = [adapter.arguments, adapter.auxiliary].compactMap { $0 }
+        #expect(await runner.calls == commands.map { Runner.Call(executable: adapter.path, arguments: $0) })
+    }
+
+    @Test(arguments: Adapter.all)
+    fileprivate func missingToolNeverRuns(_ adapter: Adapter) async {
+        let runner = Runner(output())
+        let provider = adapter.make(runner) { _ in nil }
+        #expect(provider.executablePath == nil)
+        let result = await provider.scan()
+        #expect(result.status == .notInstalled && result.isComplete && result.packages.isEmpty)
+        #expect(result.executablePath == nil && result.scanDuration == 0)
+        #expect(await runner.calls.isEmpty)
+    }
+
+    @Test(arguments: Adapter.all, [TerminationReason.startFailed, .timeout, .signal(9)])
+    fileprivate func abnormalTermination(_ adapter: Adapter, _ reason: TerminationReason) async throws {
+        let runner = Runner(output(try fixture(adapter.normal), reason: reason, incomplete: true))
+        expectFailure(await adapter.provider(runner).scan(), adapter)
+        #expect(await runner.calls.count == 1)
+    }
+
+    @Test(arguments: Adapter.all, [Int32(0), 1])
+    fileprivate func invalidDocument(_ adapter: Adapter, _ code: Int32) async throws {
+        // Invalid UTF-8 is a document-level error for the line formats, distinct from a bad row.
+        let data = adapter.tool == "npm" || adapter.tool == "python3" ? try fixture("invalid-json.txt") : Data([0xff])
+        let runner = Runner(output(data, code: code))
+        expectFailure(await adapter.provider(runner).scan(), adapter)
+        #expect(await runner.calls.count == 1)
+    }
+
+    @Test(arguments: Adapter.all)
+    fileprivate func validOutputWithNonzeroExit(_ adapter: Adapter) async throws {
+        let runner = Runner(output(try fixture(adapter.normal), code: 7, diagnostic: "reported problem"))
+        let result = await adapter.provider(runner).scan()
+        if adapter.id == "npm" {
+            #expect(result.status == .ok && result.isComplete && result.packages.count == adapter.records.count)
+            #expect(result.warning?.contains("7") == true && result.warning?.contains("reported problem") == true)
+        } else {
+            expectFailure(result, adapter)
+        }
+    }
+
+    @Test(arguments: Adapter.all)
+    fileprivate func skippedEntriesAreCounted(_ adapter: Adapter) async throws {
+        let runner = Runner(output(try fixture(adapter.partial)))
+        let result = await adapter.provider(runner).scan()
+        #expect(result.status == .ok && !result.isComplete)
+        #expect(result.warning?.contains("Skipped \(adapter.skipped) ") == true)
+        #expect(result.packages.count == 1)
+    }
+
+    @Test(arguments: Adapter.all, [true, false])
+    fileprivate func incompleteOutput(_ adapter: Adapter, _ truncated: Bool) async throws {
+        let data = try fixture(adapter.normal)
+        let runner = Runner(output(data, truncated: truncated, incomplete: !truncated))
+        let result = await adapter.provider(runner).scan()
+        #expect(result.status == .ok && !result.isComplete && result.packages.count == adapter.records.count)
+
+        let clipped = Runner(output(Data(data.prefix(2)), truncated: truncated, incomplete: !truncated))
+        let partial = await adapter.provider(clipped).scan()
+        #expect(partial.status == .ok && !partial.isComplete && partial.packages.isEmpty)
+    }
+
+    @Test(arguments: Adapter.all.filter { $0.auxiliary != nil })
+    fileprivate func unavailableRootOmitsOnlyPaths(_ adapter: Adapter) async throws {
+        let data = try fixture(adapter.normal)
+        let path = Data("/unreliable".utf8)
+        for auxiliary in [
+            output(path, code: 1), output(path, reason: .timeout), output(path, truncated: true),
+            output(path, incomplete: true), output(),
+        ] {
+            let runner = Runner(output(data), auxiliary: auxiliary)
+            let result = await adapter.provider(runner).scan()
+            #expect(result.status == .ok && result.isComplete && result.warning == nil)
+            #expect(result.packages.count == adapter.records.count && result.packages.allSatisfy { $0.installPath == nil })
+        }
+    }
+
+    @Test(arguments: Adapter.all)
+    fileprivate func emptyList(_ adapter: Adapter) async throws {
+        let empty = try fixture("brew-cask-empty.txt")
+        let inputs: [Data]
+        switch adapter.id {
+        case "npm": inputs = [Data("{}".utf8), Data(#"{"dependencies":{}}"#.utf8)]
+        case "pip": inputs = [empty, Data(" \t\n".utf8), Data("[]".utf8)]
+        default: inputs = [empty]
+        }
+        for input in inputs {
+            let result = await adapter.provider(Runner(output(input))).scan()
+            #expect(result.status == .ok && result.isComplete && result.packages.isEmpty && result.warning == nil)
+        }
+    }
+
+    @Test(arguments: Adapter.all)
+    fileprivate func caseInsensitiveSortBreaksTiesWithOriginalName(_ adapter: Adapter) async {
+        let input: String
+        switch adapter.tool {
+        case "npm":
+            input = #"{"dependencies":{"b":{"version":"1"},"a":{"version":"1"},"A":{"version":"9"}}}"#
+        case "python3":
+            input = #"[{"name":"b","version":"1"},{"name":"a","version":"1"},{"name":"A","version":"9"}]"#
+        case "gem": input = "b (1)\na (1)\nA (9)"
+        default: input = "b 1\na 1\nA 9"
+        }
+        let result = await adapter.provider(Runner(output(Data(input.utf8)))).scan()
+        #expect(result.packages.map(\.name) == ["A", "a", "b"])
+    }
+
+    @Test(arguments: Adapter.all.filter { $0.tool == "brew" || $0.tool == "gem" })
+    fileprivate func failedTextCommandWithoutParsableRows(_ adapter: Adapter) async {
+        for text in ["", "malformed"] {
+            let runner = Runner(output(Data(text.utf8), code: 2, diagnostic: "list unavailable"))
+            expectFailure(await adapter.provider(runner).scan(), adapter)
+        }
+    }
+
+    @Test(arguments: Adapter.all.filter { $0.tool == "brew" || $0.tool == "gem" })
+    fileprivate func clippedTextRetainsOnlyCompleteRows(_ adapter: Adapter) async {
+        let input = adapter.tool == "brew" ? "valid 2\nclipped 1." : "valid (2)\nclipped (1."
+        let result = await adapter.provider(Runner(output(Data(input.utf8), truncated: true))).scan()
+        #expect(result.status == .ok && !result.isComplete)
+        #expect(result.packages.map(\.name) == ["valid"] && result.packages.map(\.version) == ["2"])
+    }
+
+    @Test(arguments: ["[]", "null", "", #"{"dependencies":null}"#, #"{"dependencies":[]}"#, #"{"dependencies":{},}"#])
+    func npmRejectsInvalidRootOrDependencies(_ input: String) async {
+        let provider = NpmProvider(runner: Runner(output(Data(input.utf8))), toolFinder: { _ in URL(fileURLWithPath: "/npm") })
+        let result = await provider.scan()
+        guard case .failed = result.status else { Issue.record("Expected invalid npm document to fail"); return }
+        #expect(!result.isComplete && result.packages.isEmpty)
+    }
+
+    @Test func npmNonzeroExitAndSkippedEntryKeepBothWarnings() async throws {
+        let provider = NpmProvider(runner: Runner(output(try fixture("npm-skipped.json"), code: 1)), toolFinder: {
+            _ in URL(fileURLWithPath: "/npm")
+        })
+        let result = await provider.scan()
+        #expect(result.status == .ok && !result.isComplete && result.packages.map(\.name) == ["docx"])
+        #expect(result.warning?.contains("code 1") == true && result.warning?.contains("Skipped 4 ") == true)
+    }
+
+    @Test(arguments: ["{}", "null", "[{},]"])
+    func pipRequiresArray(_ input: String) async {
+        let provider = PipProvider(runner: Runner(output(Data(input.utf8))), toolFinder: { _ in URL(fileURLWithPath: "/python3") })
+        let result = await provider.scan()
+        guard case .failed = result.status else { Issue.record("Expected invalid pip document to fail"); return }
+        #expect(!result.isComplete && result.packages.isEmpty)
+    }
+}

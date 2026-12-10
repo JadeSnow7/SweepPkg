@@ -29,6 +29,11 @@ private actor ScanLog {
 }
 
 struct PackageScannerTests {
+    @Test func defaultRegistrationOrder() async {
+        let ids = await PackageScanner().availableProviderIDs()
+        #expect(ids == ["homebrew_formula", "homebrew_cask", "npm", "pip", "gem"])
+    }
+
     @Test func concurrentScansReturnInRegistrationOrder() async {
         let (stream, gate) = AsyncStream<Void>.makeStream()
         let log = ScanLog()

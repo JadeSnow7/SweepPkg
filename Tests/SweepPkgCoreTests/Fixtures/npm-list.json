@@ -1,0 +1,7 @@
+{
+  "name": "lib",
+  "dependencies": {
+    "pnpm": {"version": "10.34.6", "overridden": false},
+    "@anthropic-ai/claude-code": {"version": "2.1.126", "overridden": false}
+  }
+}

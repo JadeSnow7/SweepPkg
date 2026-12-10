@@ -20,7 +20,9 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
-        .testTarget(name: "SweepPkgCoreTests", dependencies: ["SweepPkgCore"]),
+        .testTarget(
+            name: "SweepPkgCoreTests", dependencies: ["SweepPkgCore"], resources: [.copy("Fixtures")]
+        ),
         .testTarget(name: "SweepPkgCLITests", dependencies: ["SweepPkgCore"]),
     ]
 )

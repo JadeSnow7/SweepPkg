@@ -1,0 +1,2 @@
+visual-studio-code 1.96.0
+iterm2 3.5.2 3.5.10

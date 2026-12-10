@@ -1,0 +1,5 @@
+*** LOCAL GEMS ***
+
+nokogiri (1.16.0 arm64-darwin, 1.15.0)
+bundler (4.2.0, default: 4.1.0)
+CFPropertyList (3.0.8)

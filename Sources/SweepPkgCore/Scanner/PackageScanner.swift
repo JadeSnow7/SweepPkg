@@ -4,8 +4,9 @@ public actor PackageScanner {
     private let providers: [any PackageProvider]
 
     public init(providers: [any PackageProvider]? = nil) {
-        // M0.3 将接入首批 5 个默认适配器
-        self.providers = providers ?? []
+        self.providers = providers ?? [
+            HomebrewFormulaProvider(), HomebrewCaskProvider(), NpmProvider(), PipProvider(), GemProvider(),
+        ]
     }
 
     public func providersSnapshot() -> [any PackageProvider] {
