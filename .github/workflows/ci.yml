@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test -Xswiftc -warnings-as-errors
+      - run: swift build -c release --product sweep-pkg -Xswiftc -warnings-as-errors
+      - run: Tests/Integration/smoke.sh .build/release/sweep-pkg
+
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test -Xswiftc -warnings-as-errors
+      - run: swift build -c release --product sweep-pkg -Xswiftc -warnings-as-errors
+      - run: Tests/Integration/smoke.sh .build/release/sweep-pkg
