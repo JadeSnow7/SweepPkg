@@ -22,6 +22,8 @@ jobs:
     container: swift:6.0
     steps:
       - uses: actions/checkout@v4
+      - name: Install python3 for smoke checks
+        run: apt-get update && apt-get install -y --no-install-recommends python3
       - run: swift test -Xswiftc -warnings-as-errors
       - run: swift build -c release --product sweep-pkg -Xswiftc -warnings-as-errors
       - run: Tests/Integration/smoke.sh .build/release/sweep-pkg

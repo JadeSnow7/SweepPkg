@@ -31,19 +31,11 @@ struct ProcessRunnerTests {
         #expect(result.reason == .startFailed && result.exitCode == nil && result.terminationStatus == nil)
     }
 
-    @Test func timeoutLetsTheProcessHandleTerm() async throws {
-        let python = try #require(ToolLocator.find("python3"))
-        let runner = ProcessRunner(config: .init(maxOutputSize: 32, timeout: 1.0))
-        let script = """
-            import signal, sys, time
-            def handle(_signum, _frame):
-                sys.stdout.write("term")
-                sys.stdout.flush()
-                sys.exit(24)
-            signal.signal(signal.SIGTERM, handle)
-            time.sleep(10)
-            """
-        let result = await runner.run(executable: python.path, arguments: ["-u", "-c", script])
+    @Test func timeoutLetsTheProcessHandleTerm() async {
+        let runner = ProcessRunner(config: .init(maxOutputSize: 32, timeout: 0.5))
+        let result = await runner.run(executable: "/bin/sh", arguments: [
+            "-c", "trap 'printf term; exit 24' TERM; while :; do :; done",
+        ])
         #expect(result.reason == .timeout)
         #expect(result.exitCode == nil)
         #expect(result.terminationStatus == 24)
