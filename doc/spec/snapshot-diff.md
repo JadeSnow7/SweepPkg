@@ -1,6 +1,6 @@
 # 规格：快照比较
 
-- 状态：已确认
+- 状态：已实现
 - 适用阶段：M0
 - 相关：[json-output.md](json-output.md)
 

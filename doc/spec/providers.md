@@ -1,6 +1,6 @@
 # 规格：扫描适配器
 
-- 状态：已确认
+- 状态：已实现
 - 适用阶段：M0（M1 起新增适配器时按本文档的"新增适配器清单"执行）
 - 相关：[../architecture.md](../architecture.md)、[json-output.md](json-output.md)
 

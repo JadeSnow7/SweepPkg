@@ -1,6 +1,6 @@
 # 规格：命令行接口
 
-- 状态：已确认
+- 状态：已实现
 - 适用阶段：M0
 - 相关：[json-output.md](json-output.md)、[snapshot-diff.md](snapshot-diff.md)
 
