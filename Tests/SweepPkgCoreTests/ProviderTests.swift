@@ -62,6 +62,9 @@ private struct Adapter: Sendable, CustomTestStringConvertible {
         }
     }
 
+    static let withAuxiliaryCommand = all.filter { $0.auxiliary != nil }
+    static let withTextOutput = all.filter { $0.tool == "brew" || $0.tool == "gem" }
+
     static let all = [
         Adapter(
             id: "homebrew_formula", displayName: "Homebrew Formulae", icon: "mug.fill", tool: "brew",
@@ -199,7 +202,7 @@ struct ProviderTests {
         #expect(partial.status == .ok && !partial.isComplete && partial.packages.isEmpty)
     }
 
-    @Test(arguments: Adapter.all.filter { $0.auxiliary != nil })
+    @Test(arguments: Adapter.withAuxiliaryCommand)
     fileprivate func unavailableRootOmitsOnlyPaths(_ adapter: Adapter) async throws {
         let data = try fixture(adapter.normal)
         let path = Data("/unreliable".utf8)
@@ -244,7 +247,7 @@ struct ProviderTests {
         #expect(result.packages.map(\.name) == ["A", "a", "b"])
     }
 
-    @Test(arguments: Adapter.all.filter { $0.tool == "brew" || $0.tool == "gem" })
+    @Test(arguments: Adapter.withTextOutput)
     fileprivate func failedTextCommandWithoutParsableRows(_ adapter: Adapter) async {
         for text in ["", "malformed"] {
             let runner = Runner(output(Data(text.utf8), code: 2, diagnostic: "list unavailable"))
@@ -252,7 +255,7 @@ struct ProviderTests {
         }
     }
 
-    @Test(arguments: Adapter.all.filter { $0.tool == "brew" || $0.tool == "gem" })
+    @Test(arguments: Adapter.withTextOutput)
     fileprivate func clippedTextRetainsOnlyCompleteRows(_ adapter: Adapter) async {
         let input = adapter.tool == "brew" ? "valid 2\nclipped 1." : "valid (2)\nclipped (1."
         let result = await adapter.provider(Runner(output(Data(input.utf8), truncated: true))).scan()

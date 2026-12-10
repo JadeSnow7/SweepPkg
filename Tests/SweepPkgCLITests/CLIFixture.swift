@@ -1,0 +1,80 @@
+import Foundation
+import XCTest
+
+struct CLIResult {
+    let status: Int32
+    let stdout: String
+    let stderr: String
+
+    func jsonObject(file: StaticString = #filePath, line: UInt = #line) throws -> [String: Any] {
+        XCTAssertEqual(status, 0, stderr, file: file, line: line)
+        XCTAssertEqual(stderr, "", file: file, line: line)
+        XCTAssertTrue(stdout.hasSuffix("\n"), file: file, line: line)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(stdout.utf8)) as? [String: Any], file: file, line: line)
+    }
+}
+
+final class CLIFixture {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    var calls: URL { directory.appendingPathComponent("calls") }
+
+    init() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try script("brew", """
+            case "$*" in
+              'list --formula --versions') printf '%s\\n' 'zeta 1' 'OpenSSL 2 10' ;;
+              'list --cask --versions') exit 0 ;;
+              '--prefix') echo /brew ;;
+              *) exit 99 ;;
+            esac
+            """)
+        try script("npm", """
+            case "$*" in
+              'ls -g --depth=0 --json') echo '{"dependencies":{"typescript":{"version":"5"}}}' ;;
+              'root -g') echo /npm ;;
+              *) exit 99 ;;
+            esac
+            """)
+        try script("python3", "printf '%s\\n' 'fixture error' 'second line' >&2; exit 23")
+        try script("gem", "exit 0")
+    }
+
+    private func script(_ name: String, _ body: String) throws {
+        let url = directory.appendingPathComponent(name)
+        let source = "#!/bin/sh\necho '\(name)' \"$@\" >> \"$SWEEP_TEST_CALLS\"\n" + body + "\n"
+        try source.write(to: url, atomically: false, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    }
+
+    func run(_ arguments: [String]) throws -> CLIResult {
+        #if os(macOS)
+        let testBundle = Bundle(for: SweepPkgCLITests.self).bundleURL
+        #else
+        let testBundle = URL(fileURLWithPath: CommandLine.arguments[0])
+        #endif
+        let process = Process()
+        process.executableURL = testBundle.deletingLastPathComponent().appendingPathComponent("sweep-pkg")
+        process.arguments = arguments
+        process.currentDirectoryURL = directory
+        process.environment = ["PATH": directory.path, "SWEEP_TEST_CALLS": calls.path]
+
+        // Capture to files so filling either stream cannot block the child.
+        let stdout = directory.appendingPathComponent("stdout")
+        let stderr = directory.appendingPathComponent("stderr")
+        try Data().write(to: stdout)
+        try Data().write(to: stderr)
+        let output = try FileHandle(forWritingTo: stdout)
+        let errors = try FileHandle(forWritingTo: stderr)
+        process.standardOutput = output
+        process.standardError = errors
+        try process.run()
+        process.waitUntilExit()
+        try output.close()
+        try errors.close()
+        return CLIResult(
+            status: process.terminationStatus,
+            stdout: try String(contentsOf: stdout, encoding: .utf8),
+            stderr: try String(contentsOf: stderr, encoding: .utf8)
+        )
+    }
+}

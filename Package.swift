@@ -23,6 +23,6 @@ let package = Package(
         .testTarget(
             name: "SweepPkgCoreTests", dependencies: ["SweepPkgCore"], resources: [.copy("Fixtures")]
         ),
-        .testTarget(name: "SweepPkgCLITests", dependencies: ["SweepPkgCore"]),
+        .testTarget(name: "SweepPkgCLITests", dependencies: ["SweepPkgCLI", "SweepPkgCore"]),
     ]
 )

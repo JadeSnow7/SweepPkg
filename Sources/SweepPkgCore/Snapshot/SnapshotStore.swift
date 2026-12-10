@@ -55,6 +55,7 @@ public enum SnapshotStore {
             throw SnapshotError.cannotRead(file: url.path, detail: error.localizedDescription)
         }
         do {
+            try StrictJSON.validateTokens(in: data)
             return try JSONDecoder().decode(SnapshotDocument.self, from: data)
         } catch let error as SnapshotError {
             throw error

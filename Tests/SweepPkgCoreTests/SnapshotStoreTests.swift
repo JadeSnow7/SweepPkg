@@ -35,7 +35,8 @@ struct SnapshotStoreTests {
             #expect(try SnapshotStore.load(from: url) == replacement)
             let oldBytes = try reader.readToEnd()
             try reader.close()
-            #expect(oldBytes == (try SweepPkgJSON.encode(original)))
+            let originalBytes = try SweepPkgJSON.encode(original)
+            #expect(oldBytes == originalBytes)
             #expect(try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path) == ["snapshot.json"])
         }
     }
