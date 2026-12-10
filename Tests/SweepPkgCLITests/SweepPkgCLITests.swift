@@ -47,7 +47,7 @@ final class SweepPkgCLITests: XCTestCase {
         }
 
         let json = try cli.run(["providers", "--json"]).jsonObject()
-        XCTAssertEqual(json["schemaVersion"] as? Int, 1)
+        XCTAssertEqual(json["schemaVersion"] as? Int, 2)
         XCTAssertEqual(json["kind"] as? String, "providers")
         XCTAssertEqual(json["tool"] as? [String: String], ["name": "sweep-pkg", "version": SweepPkgVersion.current])
         XCTAssertNotNil(json["generatedAt"])
@@ -139,9 +139,13 @@ final class SweepPkgCLITests: XCTestCase {
     func testDiffGroupsTextAndPreservesOriginalPathsInJSON() throws {
         let cli = try fixture()
         func npm(_ packages: [(String, String)]) -> ProviderScanRecord {
-            .init(.init(providerID: "npm", displayName: "npm", status: .ok, packages: packages.map {
-                Package(name: $0.0, version: $0.1, providerID: "npm")
-            }))
+            let rows = packages.map {
+                Package(name: $0.0, version: $0.1, providerID: "npm", environmentId: "default")
+            }
+            let environment = EnvironmentScanResult(
+                id: "default", label: "default", kind: .default, executablePath: "/bin/npm", status: .ok, packages: rows
+            )
+            return .init(.init(providerID: "npm", displayName: "npm", status: .ok, packages: rows, environments: [environment]))
         }
         let gem = ProviderScanRecord(.notInstalled(providerID: "gem", displayName: "Ruby Gems"))
         let old = SnapshotDocument(scope: ["npm", "gem"], providers: [npm([("beta", "0"), ("alpha", "1")]), gem])
@@ -159,7 +163,7 @@ final class SweepPkgCLITests: XCTestCase {
             + npm  gamma  4
             - npm  beta   0
             ~ npm  alpha  1 -> 1, 2
-            ? gem  scan_failed (after)
+            ? gem  availability_changed (both)
 
             """)
         let json = try cli.run(args + ["--json"]).jsonObject()
@@ -169,8 +173,9 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(json["summary"] as? [String: Int], ["added": 1, "removed": 1, "changed": 1, "incomparable": 1])
         let changes = try XCTUnwrap(json["changes"] as? [[String: Any]])
         XCTAssertEqual(changes.compactMap { $0["kind"] as? String }, ["changed", "removed", "added"])
+        XCTAssertEqual(changes.compactMap { $0["environment"] as? String }, ["default", "default", "default"])
         XCTAssertEqual(changes.first?["after"] as? [String], ["1", "2"])
-        XCTAssertEqual((json["incomparable"] as? [[String: String]])?.first?["side"], "after")
+        XCTAssertEqual((json["incomparable"] as? [[String: String]])?.first?["side"], "both")
 
         let unchanged = try cli.run(["snapshot", "diff", "old.json", "old.json"])
         XCTAssertEqual(unchanged.status, 0)

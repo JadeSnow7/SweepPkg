@@ -6,7 +6,7 @@ import Darwin
 #endif
 
 public enum SweepPkgSchema {
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 }
 
 public enum SweepPkgJSON {
@@ -67,27 +67,63 @@ public struct PackageRecord: Codable, Equatable, Sendable {
     public let name: String
     public let version: String
     public let installPath: String?
+    public let environmentId: String?
+    public let fingerprint: String?
+    public let instanceId: String?
 
-    public init(name: String, version: String, installPath: String? = nil) {
+    public init(
+        name: String, version: String, installPath: String? = nil,
+        environmentId: String? = nil, fingerprint: String? = nil, instanceId: String? = nil
+    ) {
         self.name = name
         self.version = version
         self.installPath = installPath
+        self.environmentId = environmentId
+        self.fingerprint = fingerprint
+        self.instanceId = instanceId
     }
 
     fileprivate static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
-        let left = (lhs.name.lowercased(), lhs.version, lhs.name)
-        let right = (rhs.name.lowercased(), rhs.version, rhs.name)
-        if left != right { return left < right }
-        switch (lhs.installPath, rhs.installPath) {
-        case let (a?, b?): return a < b
-        case (nil, .some): return true
-        default: return false
-        }
+        (lhs.name.lowercased(), lhs.version, lhs.name, lhs.environmentId ?? "", lhs.installPath ?? "", lhs.instanceId ?? "")
+        < (rhs.name.lowercased(), rhs.version, rhs.name, rhs.environmentId ?? "", rhs.installPath ?? "", rhs.instanceId ?? "")
     }
 }
 
 public enum ProviderScanStatus: String, Codable, Sendable {
     case ok, notInstalled, failed
+
+    fileprivate static func fields(_ status: PackageScanResult.Status) -> (Self, String?) {
+        switch status {
+        case .ok: (.ok, nil)
+        case .notInstalled: (.notInstalled, nil)
+        case .failed(let message): (.failed, message)
+        }
+    }
+}
+
+public struct EnvironmentScanRecord: Codable, Equatable, Sendable {
+    public let id: String
+    public let label: String
+    public let kind: EnvironmentKind
+    public let executablePath: String
+    public let rootPath: String?
+    public let status: ProviderScanStatus
+    public let complete: Bool
+    public let error: String?
+    public let warning: String?
+    public let scanDurationMs: Int
+
+    public init(_ result: EnvironmentScanResult) {
+        id = result.id
+        label = result.label
+        kind = result.kind
+        executablePath = result.executablePath
+        rootPath = result.rootPath
+        (status, error) = ProviderScanStatus.fields(result.status)
+        complete = status != .failed && result.isComplete
+        warning = result.warning
+        scanDurationMs = max(0, Int((result.scanDuration * 1000).rounded()))
+    }
 }
 
 public struct ProviderScanRecord: Codable, Equatable, Sendable {
@@ -99,6 +135,7 @@ public struct ProviderScanRecord: Codable, Equatable, Sendable {
     public let warning: String?
     public let executablePath: String?
     public let scanDurationMs: Int
+    public let environments: [EnvironmentScanRecord]?
     public private(set) var packages: [PackageRecord]
 
     func matchingPackages(containing lowercaseQuery: String) -> Self {
@@ -113,20 +150,14 @@ public struct ProviderScanRecord: Codable, Equatable, Sendable {
         warning = result.warning
         executablePath = result.executablePath
         scanDurationMs = max(0, Int((result.scanDuration * 1000).rounded()))
-        switch result.status {
-        case .ok:
-            status = .ok
-            error = nil
-        case .notInstalled:
-            status = .notInstalled
-            error = nil
-        case .failed(let message):
-            status = .failed
-            error = message
-        }
+        (status, error) = ProviderScanStatus.fields(result.status)
+        environments = status == .notInstalled ? [] : result.environments.map(EnvironmentScanRecord.init)
         complete = status != .failed && result.isComplete
         packages = status == .ok ? result.packages.map {
-            PackageRecord(name: $0.name, version: $0.version, installPath: $0.installPath)
+            PackageRecord(
+                name: $0.name, version: $0.version, installPath: $0.installPath,
+                environmentId: $0.environmentId, fingerprint: $0.fingerprint, instanceId: $0.instanceId
+            )
         }.sorted(by: PackageRecord.precedes) : []
     }
 }
@@ -156,7 +187,7 @@ public struct SnapshotDocument: Codable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try fields.decode(Int.self, forKey: .schemaVersion)
-        guard schemaVersion <= SweepPkgSchema.currentVersion else {
+        guard (1...SweepPkgSchema.currentVersion).contains(schemaVersion) else {
             throw SnapshotError.unsupportedSchemaVersion(found: schemaVersion, supported: SweepPkgSchema.currentVersion)
         }
         kind = try fields.decode(String.self, forKey: .kind)

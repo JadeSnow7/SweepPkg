@@ -16,10 +16,17 @@ struct SnapshotStoreTests {
     }
 
     private func snapshot() -> SnapshotDocument {
+        let package = Package(
+            name: "typescript", version: "5.7.2", providerID: "npm", environmentId: "nvm:A",
+            fingerprint: "0123456789abcdef", instanceId: "npm::::typescript::5.7.2#0123456789abcdef"
+        )
+        let environment = EnvironmentScanResult(
+            id: "nvm:A", label: "Node A", kind: .nvm, executablePath: "/node/bin/npm", rootPath: "/node",
+            status: .ok, packages: [package], scanDuration: 0.125, warning: "sample warning"
+        )
         let result = PackageScanResult(
             providerID: "npm", displayName: "npm Global", status: .ok,
-            packages: [Package(name: "typescript", version: "5.7.2", providerID: "npm")],
-            scanDuration: 0.4127
+            packages: [package], scanDuration: 0.4127, environments: [environment]
         )
         return SnapshotDocument(generatedAt: "2026-12-10T08:00:00Z", scope: ["npm"], providers: [.init(result)])
     }
@@ -58,13 +65,22 @@ struct SnapshotStoreTests {
         #expect(try SweepPkgJSON.encode(document) == data)
         var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(Set(json.keys) == ["schemaVersion", "kind", "generatedAt", "tool", "scope", "host", "providers"])
-        #expect(json["schemaVersion"] as? Int == 1)
+        #expect(json["schemaVersion"] as? Int == 2)
         #expect(json["kind"] as? String == "snapshot")
         #expect(json["tool"] as? [String: String] == ["name": "sweep-pkg", "version": SweepPkgVersion.current])
         var provider = try #require((json["providers"] as? [[String: Any]])?.first)
-        #expect(Set(provider.keys) == ["id", "displayName", "status", "complete", "scanDurationMs", "packages"])
+        #expect(Set(provider.keys) == ["id", "displayName", "status", "complete", "scanDurationMs", "environments", "packages"])
         #expect(provider["scanDurationMs"] as? Int == 413)
-        #expect(provider["packages"] as? [[String: String]] == [["name": "typescript", "version": "5.7.2"]])
+        #expect(provider["packages"] as? [[String: String]] == [[
+            "name": "typescript", "version": "5.7.2", "environmentId": "nvm:A",
+            "fingerprint": "0123456789abcdef", "instanceId": "npm::::typescript::5.7.2#0123456789abcdef",
+        ]])
+        let env = try #require((provider["environments"] as? [[String: Any]])?.first)
+        #expect(Set(env.keys) == ["id", "label", "kind", "executablePath", "rootPath", "status", "complete", "warning", "scanDurationMs"])
+        #expect(env["id"] as? String == "nvm:A" && env["label"] as? String == "Node A" && env["kind"] as? String == "nvm")
+        #expect(env["executablePath"] as? String == "/node/bin/npm" && env["rootPath"] as? String == "/node")
+        #expect(env["status"] as? String == "ok" && env["complete"] as? Bool == true)
+        #expect(env["scanDurationMs"] as? Int == 125 && env["warning"] as? String == "sample warning")
         json["futureField"] = true
         provider["futureProviderField"] = ["enabled": false]
         json["providers"] = [provider]
@@ -74,11 +90,33 @@ struct SnapshotStoreTests {
         }
     }
 
+    @Test func loadsAndResavesV1WithoutInventingEnvironmentMetadata() throws {
+        let legacy = """
+        {"schemaVersion":1,"kind":"snapshot","generatedAt":"2026-12-10T08:00:00Z",
+         "tool":{"name":"sweep-pkg","version":"0.1.0"},"host":{"os":"Linux","osVersion":"1","arch":"arm64"},
+         "scope":["pip"],"providers":[{"id":"pip","displayName":"Python","status":"ok","complete":true,
+         "scanDurationMs":25,"executablePath":"/bin/python","packages":[{"name":"demo","version":"1"}]}]}
+        """
+        try withFile { url in
+            try Data(legacy.utf8).write(to: url)
+            let snapshot = try SnapshotStore.load(from: url)
+            let provider = try #require(snapshot.providers.first)
+            #expect(snapshot.schemaVersion == 1 && provider.environments == nil)
+            #expect(provider.packages == [PackageRecord(name: "demo", version: "1")])
+            try SnapshotStore.save(snapshot, to: url)
+            let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary
+            let original = try JSONSerialization.jsonObject(with: Data(legacy.utf8)) as? NSDictionary
+            #expect(saved == original)
+        }
+    }
+
     @Test func rejectsInvalidHeadersBeforeDecodingPayload() throws {
         try withFile { url in
-            try Data(#"{"schemaVersion":99}"#.utf8).write(to: url)
-            #expect(throws: SnapshotError.unsupportedSchemaVersion(found: 99, supported: 1)) {
-                try SnapshotStore.load(from: url)
+            for version in [0, 3, 99] {
+                try Data("{\"schemaVersion\":\(version)}".utf8).write(to: url)
+                #expect(throws: SnapshotError.unsupportedSchemaVersion(found: version, supported: 2)) {
+                    try SnapshotStore.load(from: url)
+                }
             }
             try Data(#"{"schemaVersion":1,"kind":"list"}"#.utf8).write(to: url)
             #expect(throws: SnapshotError.unexpectedKind(found: "list")) { try SnapshotStore.load(from: url) }
@@ -137,7 +175,16 @@ struct SnapshotStoreTests {
         let failed = ProviderScanRecord(.failed(providerID: "pip", displayName: "Python", error: "timeout"))
         #expect(failed.status == .failed && !failed.complete && failed.error == "timeout" && failed.packages.isEmpty)
         let absent = ProviderScanRecord(.notInstalled(providerID: "pip", displayName: "Python"))
-        #expect(absent.status == .notInstalled && absent.complete && absent.packages.isEmpty)
+        #expect(absent.status == .notInstalled && absent.complete && absent.packages.isEmpty && absent.environments == [])
+    }
+
+    @Test func equalNamesAndVersionsSortByEnvironmentThenInstallPathThenInstanceId() {
+        let rows = [("B", "/a", "1"), ("A", "/z", "2"), ("A", "/a", "4"), ("A", "/a", "3")]
+        let packages = rows.map {
+            Package(name: "demo", version: "1", providerID: "pip", installPath: $0.1, environmentId: $0.0, instanceId: $0.2)
+        }
+        let record = ProviderScanRecord(.init(providerID: "pip", displayName: "Python", status: .ok, packages: packages))
+        #expect(record.packages.map(\.instanceId) == ["3", "4", "2", "1"])
     }
 
     @Test func cliDocumentsShareMetadataAndSearchRetainsProviderStatus() throws {
