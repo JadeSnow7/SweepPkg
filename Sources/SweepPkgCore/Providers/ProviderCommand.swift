@@ -11,6 +11,14 @@ struct ParsedPackageList {
     var skipped = 0
 }
 
+extension ParsedPackageList.Entry {
+    init?(versionedHeader: Substring, location: String? = nil) {
+        let fields = versionedHeader.split(whereSeparator: \.isWhitespace)
+        guard fields.count == 2, fields[1].first == "v", fields[1].count > 1 else { return nil }
+        self.init(name: String(fields[0]), version: String(fields[1].dropFirst()), location: location)
+    }
+}
+
 extension CommandResult {
     fileprivate var incomplete: Bool { stdoutTruncated || outputMayBeIncomplete }
 
@@ -110,7 +118,7 @@ struct ProviderCommand: Sendable {
 
             let output = await runner.run(executable: candidate.executablePath, arguments: arguments, environment: environment)
             let scan = parsedOutput(output, requiresZeroExit: requiresZeroExit, parse: parse)
-            if scan.status == .ok, let auxiliary {
+            if scan.status == .ok, let auxiliary, tool != "uv" || scan.list.entries.contains(where: { $0.location == nil }) {
                 root = await readRoot(candidate.executablePath, arguments: auxiliary, environment: environment)
             }
             var found = candidate

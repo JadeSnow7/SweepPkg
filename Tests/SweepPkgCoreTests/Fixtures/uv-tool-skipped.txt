@@ -1,0 +1,5 @@
+ruff v0.11.0 (/fixture/root/ruff)
+- ruff
+missing-version v
+missing-marker 1.2.3
+extra field v1.2.3

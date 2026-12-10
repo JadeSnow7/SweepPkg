@@ -1,0 +1,6 @@
+bat v0.25.0:
+	bat
+missing-colon v1.2.3
+no-marker 1.2.3:
+missing-version v:
+too many v1.0:

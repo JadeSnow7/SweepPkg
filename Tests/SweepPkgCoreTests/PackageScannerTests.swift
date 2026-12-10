@@ -31,7 +31,7 @@ private actor ScanLog {
 struct PackageScannerTests {
     @Test func defaultRegistrationOrder() async {
         let ids = await PackageScanner().availableProviderIDs()
-        #expect(ids == ["homebrew_formula", "homebrew_cask", "npm", "pip", "gem"])
+        #expect(ids == ["homebrew_formula", "homebrew_cask", "npm", "pip", "gem", "cargo", "uv_tool"])
     }
 
     @Test func concurrentScansReturnInRegistrationOrder() async {

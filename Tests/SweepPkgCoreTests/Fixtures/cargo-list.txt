@@ -1,0 +1,7 @@
+ripgrep v14.1.1:
+    rg
+cargo-nextest v0.9.94 (https://github.com/nextest-rs/nextest#8b39f7ad):
+    cargo-nextest
+sweep-cli v0.1.0 (/home/ada/dev/Sweep Tools):
+    sweep
+    sweep-inspect

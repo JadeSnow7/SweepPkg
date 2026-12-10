@@ -1,5 +1,5 @@
 import Foundation
-import SweepPkgCore
+@testable import SweepPkgCore
 import Testing
 
 private func fixture(_ name: String) throws -> Data {
@@ -63,7 +63,7 @@ private struct Adapter: Sendable, CustomTestStringConvertible {
     }
 
     static let withAuxiliaryCommand = all.filter { $0.auxiliary != nil }
-    static let withTextOutput = all.filter { $0.tool == "brew" || $0.tool == "gem" }
+    static let withTextOutput = all.filter { ["brew", "gem", "cargo", "uv"].contains($0.tool) }
 
     static let all = [
         Adapter(
@@ -106,6 +106,18 @@ private struct Adapter: Sendable, CustomTestStringConvertible {
                 ("CFPropertyList", "3.0.8", "gems/CFPropertyList-3.0.8"),
                 ("nokogiri", "1.15.0", "gems/nokogiri-1.15.0"), ("nokogiri", "1.16.0", "gems/nokogiri-1.16.0"),
             ]
+        ),
+        Adapter(
+            id: "cargo", displayName: "Cargo (Rust)", icon: "shippingbox.fill", tool: "cargo",
+            arguments: ["install", "--list"], auxiliary: nil, normal: "cargo-list.txt",
+            partial: "cargo-skipped.txt", skipped: 4, make: CargoProvider.init,
+            records: [("cargo-nextest", "0.9.94", nil), ("ripgrep", "14.1.1", nil), ("sweep-cli", "0.1.0", nil)]
+        ),
+        Adapter(
+            id: "uv_tool", displayName: "uv Tools", icon: "bolt.fill", tool: "uv",
+            arguments: ["tool", "list", "--show-paths", "--color", "never"], auxiliary: nil, normal: "uv-tool-list.txt",
+            partial: "uv-tool-skipped.txt", skipped: 3, make: UvToolProvider.init,
+            records: [("httpie", "3.2.4", "httpie"), ("ruff", "0.11.0", "ruff")]
         ),
     ]
 }
@@ -235,6 +247,7 @@ struct ProviderTests {
         let inputs: [Data]
         switch adapter.id {
         case "npm": inputs = [Data("{}".utf8), Data(#"{"dependencies":{}}"#.utf8)]
+        case "cargo", "uv_tool": inputs = [empty, Data(" \t\n".utf8)]
         case "pip": inputs = [empty, Data(" \t\n".utf8), Data("[]".utf8)]
         default: inputs = [empty]
         }
@@ -252,6 +265,8 @@ struct ProviderTests {
             input = #"{"dependencies":{"b":{"version":"1"},"a":{"version":"1"},"A":{"version":"9"}}}"#
         case "python3":
             input = #"[{"name":"b","version":"1"},{"name":"a","version":"1"},{"name":"A","version":"9"}]"#
+        case "cargo": input = "b v1:\na v1:\nA v9:"
+        case "uv": input = "b v1\na v1\nA v9"
         case "gem": input = "b (1)\na (1)\nA (9)"
         default: input = "b 1\na 1\nA 9"
         }
@@ -269,10 +284,52 @@ struct ProviderTests {
 
     @Test(arguments: Adapter.withTextOutput)
     fileprivate func clippedTextRetainsOnlyCompleteRows(_ adapter: Adapter) async {
-        let input = adapter.tool == "brew" ? "valid 2\nclipped 1." : "valid (2)\nclipped (1."
+        let input: String
+        switch adapter.tool {
+        case "gem": input = "valid (2)\nclipped (1."
+        case "cargo": input = "valid v2:\nclipped v1:"
+        case "uv": input = "valid v2\nclipped v1."
+        default: input = "valid 2\nclipped 1."
+        }
         let result = await adapter.provider(Runner(output(Data(input.utf8), truncated: true))).scan()
         #expect(result.status == .ok && !result.isComplete)
         #expect(result.packages.map(\.name) == ["valid"] && result.packages.map(\.version) == ["2"])
+    }
+
+    @Test func cargoInstallationRootAndSharedBinaryPaths() async throws {
+        for value in [nil, "", "relative"] as [String?] {
+            #expect(CargoProvider.rootPath(cargoHome: value) == NSHomeDirectory() + "/.cargo")
+        }
+        #expect(CargoProvider.rootPath(cargoHome: "/custom/cargo") == "/custom/cargo")
+        let runner = Runner(output(try fixture("cargo-list.txt")))
+        let provider = CargoProvider(runner: runner, toolFinder: { _ in URL(fileURLWithPath: "/bin/cargo") })
+        let result = await provider.scan()
+        let env = try #require(result.environments.first)
+        #expect(env.rootPath == CargoProvider.rootPath(cargoHome: ProcessInfo.processInfo.environment["CARGO_HOME"]))
+        #expect(result.packages.count == 3 && result.packages.allSatisfy { $0.installPath == nil })
+        #expect(Set(result.packages.compactMap(\.fingerprint)).count == 1)
+    }
+
+    @Test func uvEmptyInstallationDiagnosticIsSuccessful() async {
+        let runner = Runner(output(diagnostic: "No tools installed"))
+        let result = await UvToolProvider(runner: runner, toolFinder: { _ in URL(fileURLWithPath: "/uv") }).scan()
+        #expect(result.status == .ok && result.isComplete && result.warning == nil && result.packages.isEmpty)
+        #expect(await runner.calls.count == 1)
+    }
+
+    @Test func uvToolDirOnlySuppliesMissingPaths() async throws {
+        var data = try fixture("uv-tool-no-paths.txt")
+        data.append(Data("black v25.1.0 (/explicit/black env)\n".utf8))
+        for auxiliary in [output(Data("/fallback\n".utf8)), output(Data("/unreliable".utf8), code: 1)] {
+            let runner = Runner(output(data), auxiliary: auxiliary)
+            let result = await UvToolProvider(runner: runner, toolFinder: { _ in URL(fileURLWithPath: "/uv") }).scan()
+            #expect(result.status == .ok && result.isComplete && result.warning == nil)
+            #expect(result.packages.map(\.name) == ["black", "httpie", "ruff"])
+            let paths: [String?] = auxiliary.exitCode == 0
+                ? ["/explicit/black env", "/fallback/httpie", "/fallback/ruff"] : ["/explicit/black env", nil, nil]
+            #expect(result.packages.map(\.installPath) == paths)
+            #expect(await runner.calls.map(\.arguments) == [["tool", "list", "--show-paths", "--color", "never"], ["tool", "dir"]])
+        }
     }
 
     @Test(arguments: ["[]", "null", "", #"{"dependencies":null}"#, #"{"dependencies":[]}"#, #"{"dependencies":{},}"#])

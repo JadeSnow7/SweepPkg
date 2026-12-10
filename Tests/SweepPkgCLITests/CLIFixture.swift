@@ -37,6 +37,8 @@ final class CLIFixture {
             """)
         try script("python3", "printf '%s\\n' 'fixture error' 'second line' >&2; exit 23")
         try script("gem", "exit 0")
+        try script("cargo", "exit 0")
+        try script("uv", "exit 0")
     }
 
     private func script(_ name: String, _ body: String) throws {

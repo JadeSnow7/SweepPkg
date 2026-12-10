@@ -1,0 +1,5 @@
+ruff v0.11.0 (/fixture/root/ruff)
+- ruff (/home/ada/.local/bin/ruff)
+httpie v3.2.4 (/fixture/root/httpie) [editable]
+- http (/home/ada/.local/bin/http)
+- https (/home/ada/.local/bin/https)

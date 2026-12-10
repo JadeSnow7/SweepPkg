@@ -6,6 +6,7 @@ public actor PackageScanner {
     public init(providers: [any PackageProvider]? = nil) {
         self.providers = providers ?? [
             HomebrewFormulaProvider(), HomebrewCaskProvider(), NpmProvider(), PipProvider(), GemProvider(),
+            CargoProvider(), UvToolProvider(),
         ]
     }
 

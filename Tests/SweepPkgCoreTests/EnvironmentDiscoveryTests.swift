@@ -79,6 +79,28 @@ struct EnvironmentDiscoveryTests {
         #expect(Set(found.map(\.id)).count == 3)
     }
 
+    @Test func distinctPythonInterpretersSharingAPrefixKeepStableIDsAndLabels() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.home) }
+        let first = try fixture.executable("shared/bin/python3.11")
+        let second = try fixture.executable("shared/bin/python3.12")
+        let bin = first.deletingLastPathComponent()
+        try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("python3"), withDestinationURL: first)
+        let discoverer = fixture.python(["PATH": bin.path], searchPaths: [bin.path])
+        let options = fixture.options([])
+        let found = discoverer.discover(options: options)
+        let root = bin.deletingLastPathComponent().resolvingSymlinksInPath().path
+        #expect(found.map(\.rootPath) == [root, root])
+        #expect(Set(found.map(\.id)).count == 2)
+        #expect(Set(found.map(\.label)).count == 2)
+        for (candidate, interpreter) in zip(found, [first, second]) {
+            #expect(candidate.label.contains(interpreter.lastPathComponent))
+        }
+        let explicit = fixture.python().discover(options: fixture.options([second, first]))
+        #expect(found.map(\.id) == Array(explicit.map(\.id).reversed()))
+        #expect(found.map(\.label) == Array(explicit.map(\.label).reversed()))
+    }
+
     @Test func currentOnlyAndDiscoveryPriority() throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.home) }

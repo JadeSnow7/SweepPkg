@@ -15,7 +15,8 @@ public struct DiscoveredEnvironment: Sendable, Equatable {
 
     public init(
         label: String, kind: EnvironmentKind, executablePath: String, rootPath: String, isActive: Bool,
-        homeDir: String = NSHomeDirectory(), arch: String = HostInfo.current().arch, brewPrefix: String? = nil
+        homeDir: String = NSHomeDirectory(), arch: String = HostInfo.current().arch, brewPrefix: String? = nil,
+        identityPath: String? = nil
     ) {
         self.label = label
         self.kind = kind
@@ -26,7 +27,7 @@ public struct DiscoveredEnvironment: Sendable, Equatable {
         self.arch = arch
         self.brewPrefix = brewPrefix
         let normalizer = PathNormalizer(homeDir: homeDir, brewPrefix: brewPrefix)
-        id = EnvironmentID.make(kind: kind, normalizedRootPath: normalizer.normalize(rootPath), arch: arch)
+        id = EnvironmentID.make(kind: kind, normalizedRootPath: normalizer.normalize(identityPath ?? rootPath), arch: arch)
     }
 }
 
@@ -43,12 +44,13 @@ private func prefix(of executable: URL) -> URL {
 struct SingleEnvironmentDiscoverer: EnvironmentDiscovering {
     let tool: String
     let toolFinder: @Sendable (String) -> URL?
+    var rootPath: String? = nil
 
     var primaryExecutablePath: String? { toolFinder(tool)?.path }
 
     func discover(options: ScanOptions) -> [DiscoveredEnvironment] {
         guard let executable = toolFinder(tool) else { return [] }
-        let root = prefix(of: executable).path
+        let root = rootPath ?? prefix(of: executable).path
         let kind: EnvironmentKind = tool == "brew" ? .homebrew : .default
         return [DiscoveredEnvironment(
             label: kind.rawValue, kind: kind, executablePath: executable.path, rootPath: root, isActive: true,
@@ -117,6 +119,11 @@ private func description(
     return (.custom, "custom (\(name))")
 }
 
+private func isVersionedPython(_ name: String) -> Bool {
+    let minor = name.dropFirst("python3.".count)
+    return name.hasPrefix("python3.") && !minor.isEmpty && minor.utf8.allSatisfy { (48...57).contains($0) }
+}
+
 public struct PythonEnvironmentDiscoverer: EnvironmentDiscovering {
     private let environment: [String: String]
     private let homeDir: String
@@ -171,10 +178,13 @@ public struct PythonEnvironmentDiscoverer: EnvironmentDiscovering {
                 || (!isVenv && (conda || condaRoots.contains { base in
                     install.path == base.path || install.deletingLastPathComponent().path == base.appendingPathComponent("envs").path
                 }))
-            let (kind, label) = description(prefix: install, resolvedRoot: root, versions: versions, venv: isVenv, conda: isConda)
+            let (kind, baseLabel) = description(prefix: install, resolvedRoot: root, versions: versions, venv: isVenv, conda: isConda)
+            let name = isVersionedPython(key.lastPathComponent) ? key.lastPathComponent : executable.lastPathComponent
+            let label = [.system, .homebrew, .custom].contains(kind) && isVersionedPython(name)
+                ? "\(baseLabel) (\(name))" : baseLabel
             found.append(DiscoveredEnvironment(
                 label: label, kind: kind, executablePath: executable.path, rootPath: root.path,
-                isActive: active, homeDir: homeDir, arch: arch
+                isActive: active, homeDir: homeDir, arch: arch, identityPath: isVenv ? root.path : key.path
             ))
         }
         if options.includeMultipleEnvironments {
@@ -192,7 +202,7 @@ public struct PythonEnvironmentDiscoverer: EnvironmentDiscovering {
         let workingDirectory = directory(options.workingDirectory)
         for path in options.extraEnvironmentPaths {
             let location = URL(fileURLWithPath: path, relativeTo: workingDirectory).absoluteURL
-            if location.lastPathComponent == "python3" { add(location) }
+            if location.lastPathComponent == "python3" || isVersionedPython(location.lastPathComponent) { add(location) }
             for suffix in ["bin/python3", ".venv/bin/python3", "venv/bin/python3"] {
                 add(location.appendingPathComponent(suffix))
             }
@@ -201,8 +211,7 @@ public struct PythonEnvironmentDiscoverer: EnvironmentDiscovering {
         for path in searchPaths {
             for file in children(of: directory(path)) {
                 let name = file.lastPathComponent
-                let minor = name.dropFirst("python3.".count)
-                if name == "python3" || (name.hasPrefix("python3.") && !minor.isEmpty && minor.utf8.allSatisfy { (48...57).contains($0) }) {
+                if name == "python3" || isVersionedPython(name) {
                     add(file)
                 }
             }

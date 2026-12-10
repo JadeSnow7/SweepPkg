@@ -1,5 +1,5 @@
 import Foundation
-import SweepPkgCore
+@testable import SweepPkgCore
 import Testing
 #if canImport(Darwin)
 import Darwin
@@ -37,6 +37,25 @@ struct ToolLocatorTests {
         #expect(ToolLocator.searchPaths.contains(fallback.deletingLastPathComponent().path))
     }
 
+    @Test func cargoHomeIsSearchedBetweenPathAndFixedDirectories() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let path = root.appendingPathComponent("path")
+        let cargoBin = root.appendingPathComponent("bin")
+        let fixed = root.appendingPathComponent("fixed")
+        defer { try? files.removeItem(at: root) }
+        for directory in [path, cargoBin, fixed] {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+            try files.createSymbolicLink(atPath: directory.appendingPathComponent("cargo").path, withDestinationPath: "/bin/sh")
+        }
+        let env = ["PATH": path.path, "CARGO_HOME": root.path]
+        for directory in [path, cargoBin, fixed] {
+            let expected = directory.appendingPathComponent("cargo")
+            #expect(ToolLocator.find("cargo", environment: env, searchPaths: [fixed.path])?.path == expected.path)
+            try files.removeItem(at: expected)
+        }
+    }
+
     @Test func inheritsEnvironmentAndAppliesScanOverrides() {
         var input = [
             "PATH": "/example:/usr/bin:/example:/usr/sbin", "HOME": "/home/example",
@@ -44,7 +63,7 @@ struct ToolLocatorTests {
             "USER": "test", "SHELL": "/bin/sh",
         ]
         let overrides = [
-            "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "HOMEBREW_NO_AUTO_UPDATE": "1",
+            "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "CARGO_TERM_COLOR": "never", "HOMEBREW_NO_AUTO_UPDATE": "1",
             "HOMEBREW_NO_INSTALL_CLEANUP": "1", "NO_UPDATE_NOTIFIER": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1",
         ]
         for key in overrides.keys { input[key] = "old" }

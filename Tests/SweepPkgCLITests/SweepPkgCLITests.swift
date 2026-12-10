@@ -4,7 +4,7 @@ import SweepPkgCore
 import XCTest
 
 final class SweepPkgCLITests: XCTestCase {
-    private let ids = ["homebrew_formula", "homebrew_cask", "npm", "pip", "gem"]
+    private let ids = ["homebrew_formula", "homebrew_cask", "npm", "pip", "gem", "cargo", "uv_tool"]
     private let failed = "pip: scan failed: python3 exited with code 23: fixture error second line\n"
 
     private func fixture() throws -> CLIFixture {
@@ -34,9 +34,9 @@ final class SweepPkgCLITests: XCTestCase {
         let result = try cli.run(["providers"])
         XCTAssertEqual(result.status, 0)
         XCTAssertEqual(result.stderr, "")
-        let tools = ["brew", "brew", "npm", "python3", "gem"]
+        let tools = ["brew", "brew", "npm", "python3", "gem", "cargo", "uv"]
         let paths = tools.map { cli.directory.appendingPathComponent($0).path }
-        let names = ["Homebrew Formulae", "Homebrew Casks", "npm Global", "pip (Python)", "Ruby Gems"]
+        let names = ["Homebrew Formulae", "Homebrew Casks", "npm Global", "pip (Python)", "Ruby Gems", "Cargo (Rust)", "uv Tools"]
         let lines = result.stdout.components(separatedBy: "\n")
         XCTAssertEqual(lines.first, "ID                NAME               AVAILABLE  EXECUTABLE")
         XCTAssertEqual(lines.count, ids.count + 2)

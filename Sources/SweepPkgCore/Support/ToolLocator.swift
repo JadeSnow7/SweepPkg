@@ -38,7 +38,11 @@ public struct ToolLocator: Sendable {
     }
 
     static func find(_ name: String, environment: [String: String], searchPaths: [String]) -> URL? {
-        for directory in directories(in: environment, includingSbin: false, searchPaths: searchPaths) {
+        var fallbackPaths = searchPaths
+        if name == "cargo", let cargoHome = environment["CARGO_HOME"], !cargoHome.isEmpty {
+            fallbackPaths.insert("\(cargoHome)/bin", at: 0)
+        }
+        for directory in directories(in: environment, includingSbin: false, searchPaths: fallbackPaths) {
             // An empty PATH component designates the current working directory.
             let base = URL(fileURLWithPath: directory.isEmpty ? "." : directory, isDirectory: true)
             let url = base.appendingPathComponent(name, isDirectory: false)
@@ -69,6 +73,7 @@ public struct ToolLocator: Sendable {
         result["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"
         result["NO_UPDATE_NOTIFIER"] = "1"
         result["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+        result["CARGO_TERM_COLOR"] = "never"
         return result
     }
 }
