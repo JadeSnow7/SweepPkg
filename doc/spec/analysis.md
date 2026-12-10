@@ -1,6 +1,6 @@
 # 规格：依赖关系、重复安装、失效路径与磁盘占用分析
 
-- 状态：已确认
+- 状态：已实现
 - 适用阶段：M2
 - 相关：[cli.md](cli.md)、[json-output.md](json-output.md)、[snapshot-diff.md](snapshot-diff.md)、[../decisions/0005-m2-tech-decisions.md](../decisions/0005-m2-tech-decisions.md)
 

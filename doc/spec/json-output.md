@@ -1,6 +1,6 @@
 # 规格：JSON 输出与快照文件
 
-- 状态：已确认（M2 演进中）
+- 状态：已实现
 - 适用阶段：M1 + M2（`schemaVersion: 2`，向后兼容读取 `schemaVersion: 1` 快照）；M4 起作为对 Atomium 的接口约定
 - 当前 `schemaVersion`：2
 
