@@ -136,7 +136,10 @@ public enum SnapshotDiffer {
             }
             for env in environments {
                 if env.id != match.id {
-                    incomparable.append(.init(provider: id, environment: env.id, reason: .notInScope, side: legacySide, detail: nil))
+                    incomparable.append(.init(
+                        provider: id, environment: env.id, reason: .notInScope, side: legacySide,
+                        detail: "Environment not recorded in schemaVersion 1 snapshot"
+                    ))
                 } else if let issue = scanProblem(id, environment: env.id, before: legacyFirst ? nil : env, after: legacyFirst ? env : nil) {
                     incomparable.append(issue)
                 } else {

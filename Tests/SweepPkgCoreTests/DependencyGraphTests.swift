@@ -237,6 +237,7 @@ struct DependencyGraphTests {
         #expect(row["directDependencies"] as? [String] == ["base"])
         #expect(row["transitiveDependencies"] as? [String] == ["base", "runtime"])
         #expect(row["unresolvedDependencies"] as? [String] == ["missing"])
+        #expect(row["directDependentCount"] as? Int == 1 && row["transitiveDependentCount"] as? Int == 2)
         #expect(row["directDependents"] as? [String] == ["client"])
         #expect(row["transitiveDependents"] as? [String] == ["app", "client"])
         #expect(DepsDocument(graph: graph, query: "BASE").matches?.map(\.instanceId) == ["base1", "base2"])

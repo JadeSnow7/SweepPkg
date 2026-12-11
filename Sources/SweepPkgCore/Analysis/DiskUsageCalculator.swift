@@ -232,6 +232,18 @@ private struct DiskUsageCalculator: Sendable {
     }
 }
 
+public enum SizeSortMetric: String, Codable, CaseIterable, Sendable {
+    case own, exclusive, closure
+
+    fileprivate func bytes(of package: PackageSizeRecord) -> Int64? {
+        switch self {
+        case .own: package.ownBytes
+        case .exclusive: package.exclusiveBytes
+        case .closure: package.closureBytes
+        }
+    }
+}
+
 public struct SizeSummary: Encodable, Equatable, Sendable {
     public let totalBytes: Int64
     public let measuredPackages: Int
@@ -294,10 +306,14 @@ public struct PackageSizeRecord: Encodable, Equatable, Sendable {
         closureBytes = total
     }
 
-    fileprivate static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
-        if lhs.ownBytes != rhs.ownBytes { return (lhs.ownBytes ?? -1) > (rhs.ownBytes ?? -1) }
-        return (lhs.provider, lhs.name.lowercased(), lhs.version, lhs.name, lhs.instanceId ?? "")
-             < (rhs.provider, rhs.name.lowercased(), rhs.version, rhs.name, rhs.instanceId ?? "")
+    fileprivate func precedes(_ other: Self, by metric: SizeSortMetric) -> Bool {
+        let left = metric.bytes(of: self) ?? -1
+        let right = metric.bytes(of: other) ?? -1
+        if left != right { return left > right }
+        let lhs = (provider, name.lowercased(), version, name, instanceId ?? "")
+        let rhs = (other.provider, other.name.lowercased(), other.version, other.name, other.instanceId ?? "")
+        if lhs != rhs { return lhs < rhs }
+        return (environment ?? "", installPath ?? "") < (other.environment ?? "", other.installPath ?? "")
     }
 }
 
@@ -351,7 +367,7 @@ public enum DiskUsageAnalyzer {
         return DiskUsageReport(
             summary: SizeSummary(totalBytes: global.values.reduce(0, +), measuredPackages: measured,
                                  unknownPackages: records.count - measured),
-            warnings: warnings, byProvider: providers, packages: records.sorted(by: PackageSizeRecord.precedes)
+            warnings: warnings, byProvider: providers, packages: records.sorted { $0.precedes($1, by: .own) }
         )
     }
 }
@@ -361,17 +377,31 @@ public struct SizeDocument: Encodable, Sendable {
     public let kind = "size"
     public let generatedAt: String
     public let tool: ToolInfo
+    public let query: String?
+    public let sortBy: String?
     public let summary: SizeSummary
     public let warnings: [String]
     public let byProvider: [ProviderSizeRecord]
     public let packages: [PackageSizeRecord]
 
-    public init(report: DiskUsageReport, top: Int? = nil, generatedAt: String = SweepPkgJSON.timestamp(), tool: ToolInfo = ToolInfo()) {
+    public init(
+        report: DiskUsageReport, query: String? = nil, sort: SizeSortMetric = .own, top: Int? = nil,
+        generatedAt: String = SweepPkgJSON.timestamp(), tool: ToolInfo = ToolInfo()
+    ) {
+        self.query = query
+        sortBy = sort.rawValue
         self.generatedAt = generatedAt
         self.tool = tool
         summary = report.summary
         warnings = report.warnings
         byProvider = report.byProvider
-        packages = top.map { Array(report.packages.prefix(max(0, $0))) } ?? report.packages
+        var matches = report.packages
+        if let query {
+            let name = PackageNameQuery(query)
+            matches = matches.filter { name.matches($0.name, provider: $0.provider) }
+        }
+        // The report already ranks packages by own bytes.
+        if sort != .own { matches.sort { $0.precedes($1, by: sort) } }
+        packages = top.map { Array(matches.prefix(max(0, $0))) } ?? matches
     }
 }

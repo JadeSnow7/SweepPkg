@@ -77,11 +77,8 @@ public struct DependencyGraph: Sendable {
     public func node(id: String) -> DependencyNode? { byID[id] }
 
     public func matchingNodes(named query: String) -> [DependencyNode] {
-        let lowercase = query.lowercased()
-        let normalized = PackageNameNormalizer.pep503(query)
-        return nodes.filter {
-            $0.providerID == "pip" ? PackageNameNormalizer.pep503($0.name) == normalized : $0.name.lowercased() == lowercase
-        }
+        let name = PackageNameQuery(query)
+        return nodes.filter { name.matches($0.name, provider: $0.providerID) }
     }
 
     public func directDependencies(of nodeID: String) -> [DependencyNode] {

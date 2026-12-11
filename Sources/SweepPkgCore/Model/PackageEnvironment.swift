@@ -7,14 +7,16 @@ public enum EnvironmentKind: String, Codable, Hashable, Sendable {
 public struct ScanOptions: Sendable, Equatable {
     public let includeMultipleEnvironments: Bool
     public let extraEnvironmentPaths: [String]
+    public let onlyExplicitEnvironments: Bool
     public let workingDirectory: String
 
     public init(
         includeMultipleEnvironments: Bool = true, extraEnvironmentPaths: [String] = [],
-        workingDirectory: String = FileManager.default.currentDirectoryPath
+        onlyExplicitEnvironments: Bool = false, workingDirectory: String = FileManager.default.currentDirectoryPath
     ) {
         self.includeMultipleEnvironments = includeMultipleEnvironments
         self.extraEnvironmentPaths = extraEnvironmentPaths
+        self.onlyExplicitEnvironments = onlyExplicitEnvironments
         self.workingDirectory = workingDirectory
     }
 }

@@ -264,6 +264,7 @@ struct SnapshotDifferTests {
             #expect(result.changes.first?.after == [legacyFirst ? "2" : "1"])
             #expect(result.incomparable.map(\.environment) == ["A"])
             #expect(result.incomparable.map(\.reason) == [.notInScope])
+            #expect(result.incomparable.first?.detail == "Environment not recorded in schemaVersion 1 snapshot")
             #expect(result.incomparable.map(\.side) == [legacyFirst ? .before : .after])
         }
     }

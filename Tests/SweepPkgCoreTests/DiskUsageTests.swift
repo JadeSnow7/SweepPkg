@@ -169,6 +169,38 @@ struct DiskUsageTests {
         #expect(try linkedA.closureBytes == disk.bytes("A", "A/file") + c + d)
     }
 
+    @Test func sizeSortRanksBySelectedMetricBeforeTakingTop() async throws {
+        let disk = try DiskFixture()
+        defer { disk.clean() }
+        let packages = try [("A", 32), ("B", 128), ("C", 256), ("D", 16)].map { name, kib in
+            try disk.write(name, data: Data(repeating: 65, count: kib * 1024))
+            return disk.package(name, "gem", name)
+        }
+        let report = await analyze([disk.scan("gem", packages)], dependencies: ["gem/A": ["C"], "gem/D": ["C"]])
+        for (metric, expected) in [(SizeSortMetric.own, ["C", "B"]), (.exclusive, ["B", "A"]), (.closure, ["A", "D"])] {
+            let document = SizeDocument(report: report, sort: metric, top: 2)
+            #expect(document.packages.map(\.name) == expected)
+            #expect(document.sortBy == metric.rawValue)
+        }
+    }
+
+    @Test func sizeQueryUsesProviderNameRulesAndPreservesFullTotals() async throws {
+        let disk = try DiskFixture()
+        defer { disk.clean() }
+        try disk.write("data")
+        let scans = [
+            disk.scan("npm", [disk.package("Demo.Tool", "npm", "data"), disk.package("demo-tool-extra", "npm", "data")]),
+            disk.scan("pip", [disk.package("Demo._Tool", "pip", nil)])
+        ]
+        let report = await analyze(scans)
+        let document = SizeDocument(report: report, query: "DEMO-TOOL", sort: .exclusive, top: 1)
+        #expect(document.packages.map(\.name) == ["Demo._Tool"])
+        #expect(SizeDocument(report: report, query: "DEMO.TOOL").packages.map(\.provider) == ["npm", "pip"])
+        #expect(document.summary == report.summary && document.byProvider == report.byProvider)
+        let json = try #require(JSONSerialization.jsonObject(with: SweepPkgJSON.encode(document)) as? [String: Any])
+        #expect(json["query"] as? String == "DEMO-TOOL" && json["sortBy"] as? String == "exclusive")
+    }
+
     @Test func sizeDocumentTopRetainsTotalsWarningsAndStableOrder() async throws {
         let disk = try DiskFixture()
         defer { disk.clean() }
@@ -183,8 +215,9 @@ struct DiskUsageTests {
         #expect(report.byProvider.map(\.packageCount) == [3, 2])
         let document = SizeDocument(report: report, top: 1, generatedAt: "test")
         let json = try #require(JSONSerialization.jsonObject(with: SweepPkgJSON.encode(document)) as? [String: Any])
-        #expect(Set(json.keys) == ["schemaVersion", "kind", "generatedAt", "tool", "summary", "warnings", "byProvider", "packages"])
+        #expect(Set(json.keys) == ["schemaVersion", "kind", "generatedAt", "tool", "summary", "warnings", "byProvider", "packages", "sortBy"])
         #expect(json["schemaVersion"] as? Int == SweepPkgSchema.currentVersion)
+        #expect(json["sortBy"] as? String == "own")
         #expect(json["kind"] as? String == "size" && json["generatedAt"] as? String == "test")
         #expect(json["warnings"] as? [String] == ["partial metadata"])
         #expect(try json["summary"] as? [String: Int64] == ["totalBytes": disk.bytes("data"), "measuredPackages": 3, "unknownPackages": 2])

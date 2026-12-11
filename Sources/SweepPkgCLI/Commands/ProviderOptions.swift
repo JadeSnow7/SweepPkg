@@ -21,6 +21,9 @@ struct ProviderOptions: ParsableArguments {
     ), completion: .file())
     var envPath: [String] = []
 
+    @Flag(name: .customLong("only-env-path"), help: "Scan only the environments passed via --env-path, skipping host auto-discovery.")
+    var onlyEnvPath = false
+
     @Flag(name: .customLong("current-env-only"), help: "Scan only the active environment on PATH.")
     var currentEnvOnly = false
 
@@ -39,6 +42,15 @@ struct ProviderOptions: ParsableArguments {
             }) {
                 throw StrictScanFailure()
             }
+        }
+    }
+
+    func validate() throws {
+        if onlyEnvPath && envPath.isEmpty {
+            throw ValidationError("--only-env-path requires at least one --env-path.")
+        }
+        if onlyEnvPath && currentEnvOnly {
+            throw ValidationError("Cannot combine --only-env-path with --current-env-only.")
         }
     }
 
@@ -61,7 +73,8 @@ struct ProviderOptions: ParsableArguments {
         }
         return await scanner.scan(
             providerIDs: provider.isEmpty ? ids : provider,
-            options: ScanOptions(includeMultipleEnvironments: !currentEnvOnly, extraEnvironmentPaths: envPath)
+            options: ScanOptions(includeMultipleEnvironments: !currentEnvOnly, extraEnvironmentPaths: envPath,
+                                 onlyExplicitEnvironments: onlyEnvPath)
         )
     }
 

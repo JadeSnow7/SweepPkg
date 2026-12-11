@@ -17,6 +17,12 @@ enum TextFormatter {
         })
     }
 
+    static func listSummary(_ document: ListSummaryDocument, style: TerminalStyle) -> String {
+        table([["PROVIDER", "STATUS", "COMPLETE", "ENVIRONMENTS", "PACKAGES"].map(style.bold)] + document.providers.map {
+            [$0.id, $0.status.rawValue, String($0.complete), String($0.environments.count), String($0.packageCount)]
+        }, rightAlignedColumns: [3, 4])
+    }
+
     static func diagnostics(_ provider: ProviderScanRecord, style: TerminalStyle = TerminalStyle(enabled: false)) -> [String] {
         if provider.status != .notInstalled, let environments = provider.environments, !environments.isEmpty {
             return environments.compactMap { environment in
@@ -127,6 +133,7 @@ enum TextFormatter {
     }
 
     static func size(_ document: SizeDocument, style: TerminalStyle = TerminalStyle(enabled: false)) -> String {
+        if let query = document.query, document.packages.isEmpty { return "No matching package found for '\(query)'." }
         func bytes(_ count: Int64?) -> String {
             guard let count else { return "-" }
             guard count >= 1000 else { return "\(count) B" }

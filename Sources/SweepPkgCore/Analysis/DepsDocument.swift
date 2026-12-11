@@ -16,7 +16,9 @@ public struct DepsMatchRecord: Encodable, Equatable, Sendable {
     public let transitiveDependencies: [String]
     public let unresolvedDependencies: [String]
     public let directDependents: [String]
+    public let directDependentCount: Int
     public let transitiveDependents: [String]
+    public let transitiveDependentCount: Int
     public let isSafeToRemove: Bool
 }
 
@@ -58,15 +60,16 @@ public struct DepsDocument: Encodable, Sendable {
         }
         if let query {
             matches = graph.matchingNodes(named: query).map { node in
-                let dependents = graph.transitiveDependents(of: node.id)
+                let direct = names(graph.directDependents(of: node.id))
+                let transitive = names(graph.transitiveDependents(of: node.id))
                 return DepsMatchRecord(
                     provider: node.providerID, environment: node.environmentId, environmentLabel: node.environmentLabel,
                     name: node.name, version: node.version, instanceId: node.id, installedOnRequest: node.installedOnRequest,
                     directDependencies: names(graph.directDependencies(of: node.id)),
                     transitiveDependencies: names(graph.transitiveDependencies(of: node.id)),
                     unresolvedDependencies: graph.unresolvedDependencies(of: node.id),
-                    directDependents: names(graph.directDependents(of: node.id)),
-                    transitiveDependents: names(dependents), isSafeToRemove: dependents.isEmpty
+                    directDependents: direct, directDependentCount: direct.count,
+                    transitiveDependents: transitive, transitiveDependentCount: transitive.count, isSafeToRemove: transitive.isEmpty
                 )
             }
             leaves = nil

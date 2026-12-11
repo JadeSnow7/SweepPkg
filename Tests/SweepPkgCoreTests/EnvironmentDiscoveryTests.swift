@@ -128,6 +128,41 @@ struct EnvironmentDiscoveryTests {
         #expect(current.map(\.executablePath) == [base.path] && current.first?.isActive == true)
     }
 
+    @Test func onlyExplicitPythonKeepsDistinctVenvsAndSkipsDiscovery() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.home) }
+        let base = try fixture.executable("base/bin/python3")
+        let active = try fixture.venv("active", base: base)
+        let conda = try fixture.executable("miniconda3/bin/python3")
+        _ = try fixture.venv(".venv", base: base)
+        _ = try fixture.executable(".pyenv/versions/3.13/bin/python3")
+        let fixed = try fixture.executable("search/python3")
+        let one = try fixture.venv("one/.venv", base: base)
+        let two = try fixture.venv("two", base: base)
+        let python = fixture.python(["PATH": base.deletingLastPathComponent().path, "VIRTUAL_ENV": active.path,
+                                     "CONDA_PREFIX": conda.deletingLastPathComponent().deletingLastPathComponent().path],
+                                    searchPaths: [fixed.deletingLastPathComponent().path])
+        let options = ScanOptions(extraEnvironmentPaths: ["one", "one/.venv/bin/python3", "two"],
+                                  onlyExplicitEnvironments: true, workingDirectory: fixture.home.path)
+        let found = python.discover(options: options)
+        #expect(found.map(\.rootPath) == [one, two].map { $0.resolvingSymlinksInPath().path })
+        #expect(found.map(\.kind) == [.venv, .venv])
+    }
+
+    @Test func onlyExplicitNodeSkipsPathManagersAndSearchDirectories() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.home) }
+        let active = try fixture.executable("active/bin/npm")
+        _ = try fixture.executable(".nvm/versions/node/v20/bin/npm")
+        let fixed = try fixture.executable("search/npm")
+        let explicit = try fixture.executable("project/bin/npm")
+        let node = NodeEnvironmentDiscoverer(environment: ["PATH": active.deletingLastPathComponent().path],
+                                             homeDir: fixture.home.path, searchPaths: [fixed.deletingLastPathComponent().path])
+        let options = ScanOptions(extraEnvironmentPaths: ["project", "project/bin/npm"],
+                                  onlyExplicitEnvironments: true, workingDirectory: fixture.home.path)
+        #expect(node.discover(options: options).map(\.executablePath) == [explicit.path])
+    }
+
     @Test func managerDirectoriesAreClassifiedEvenWhenActive() throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.home) }

@@ -10,6 +10,20 @@ public enum PackageNameNormalizer {
     }
 }
 
+struct PackageNameQuery {
+    let lowercase: String
+    let normalized: String
+
+    init(_ query: String) {
+        lowercase = query.lowercased()
+        normalized = PackageNameNormalizer.pep503(query)
+    }
+
+    func matches(_ name: String, provider: String) -> Bool {
+        provider == "pip" ? PackageNameNormalizer.pep503(name) == normalized : name.lowercased() == lowercase
+    }
+}
+
 public struct PackageDependencyInfo: Sendable, Equatable {
     public let directDependencies: [String]
     public let installedOnRequest: Bool?

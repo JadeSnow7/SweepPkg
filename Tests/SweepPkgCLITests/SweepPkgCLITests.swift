@@ -310,6 +310,7 @@ final class SweepPkgCLITests: XCTestCase {
                 URL(fileURLWithPath: $0).resolvingSymlinksInPath().path
             }
         }
+        XCTAssertEqual(try environments(["--only-env-path", "--env-path", "extra/.venv"]), [explicit])
         XCTAssertTrue(try environments([]).contains(local))
         let withExtras = try environments(["--env-path", "extra", "--env-path", executable])
         XCTAssertTrue(withExtras.contains(explicit))
@@ -322,6 +323,68 @@ final class SweepPkgCLITests: XCTestCase {
         let snapshot = try SnapshotStore.load(from: cli.directory.appendingPathComponent("current.json"))
         XCTAssertEqual(snapshot.schemaVersion, 2)
         XCTAssertEqual(snapshot.providers.first?.environments?.map(\.executablePath), [active.path])
+    }
+
+    func testExclusiveScanRejectsInvalidOptionsBeforeScanning() throws {
+        let cli = try fixture()
+        for (args, message) in [
+            (["list", "--only-env-path"], "--only-env-path requires at least one --env-path."),
+            (["list", "--only-env-path", "--env-path", ".", "--current-env-only"], "Cannot combine --only-env-path with --current-env-only."),
+            (["doctor", "--snapshot", "unused", "--only-env-path", "--env-path", "."], "Cannot combine --snapshot")
+        ] {
+            let result = try cli.run(args)
+            XCTAssertEqual(result.status, 2)
+            XCTAssertEqual(result.stdout, "")
+            XCTAssertTrue(result.stderr.contains(message), result.stderr)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cli.calls.path))
+    }
+
+    func testListSummaryIncludesCountsAndDiagnostics() throws {
+        let cli = try fixture()
+        let args = ["list", "--summary", "--current-env-only", "--provider", "homebrew_formula", "--provider", "pip"]
+        let json = try cli.run(args + ["--json"]).jsonObject()
+        XCTAssertEqual(json["kind"] as? String, "list_summary")
+        XCTAssertEqual(json["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(json["totalPackages"] as? Int, 3)
+        let providers = try XCTUnwrap(json["providers"] as? [[String: Any]])
+        XCTAssertEqual(providers.compactMap { $0["packageCount"] as? Int }, [3, 0])
+        XCTAssertTrue(providers.allSatisfy { $0["packages"] == nil })
+        let environments = try providers.flatMap { try XCTUnwrap($0["environments"] as? [[String: Any]]) }
+        XCTAssertEqual(environments.compactMap { $0["packageCount"] as? Int }, [3, 0])
+        XCTAssertEqual(environments.compactMap { $0["status"] as? String }, ["ok", "failed"])
+        XCTAssertTrue(environments.allSatisfy { $0["packages"] == nil })
+        XCTAssertTrue((environments.last?["error"] as? String)?.contains("fixture error") == true)
+        let result = try cli.run(args)
+        XCTAssertEqual(result.status, 0)
+        XCTAssertTrue(result.stderr.contains("fixture error"))
+        let rows = result.stdout.split(whereSeparator: \.isNewline).map { $0.split(whereSeparator: \.isWhitespace) }
+        XCTAssertEqual(rows, [["PROVIDER", "STATUS", "COMPLETE", "ENVIRONMENTS", "PACKAGES"],
+                              ["homebrew_formula", "ok", "true", "1", "3"], ["pip", "failed", "false", "1", "0"]])
+    }
+
+    func testSnapshotSavedJSONDescribesFileIncludingFailedProviders() throws {
+        let cli = try fixture()
+        let file = "./before.json"
+        let args = ["snapshot", "save", file, "--current-env-only", "--provider", "npm", "--provider", "pip", "--json"]
+        let json = try cli.run(args).jsonObject()
+        let snapshot = try SnapshotStore.load(from: cli.directory.appendingPathComponent(file))
+        XCTAssertEqual(json["kind"] as? String, "snapshot_saved")
+        XCTAssertEqual(json["file"] as? String, file)
+        XCTAssertEqual(json["generatedAt"] as? String, snapshot.generatedAt)
+        XCTAssertEqual(json["scope"] as? [String], snapshot.scope)
+        XCTAssertEqual(json["packageCount"] as? Int, 1)
+        XCTAssertEqual(json["providerCount"] as? Int, 2)
+        let providers = try XCTUnwrap(json["providers"] as? [[String: Any]])
+        XCTAssertEqual(providers.compactMap { $0["id"] as? String }, snapshot.providers.map(\.id))
+        XCTAssertEqual(providers.compactMap { $0["status"] as? String }, ["ok", "failed"])
+        XCTAssertEqual(providers.compactMap { $0["complete"] as? Bool }, [true, false])
+        XCTAssertEqual(providers.compactMap { $0["environmentCount"] as? Int }, [1, 1])
+        XCTAssertEqual(providers.compactMap { $0["packageCount"] as? Int }, [1, 0])
+        let strict = try cli.run(args + ["--strict"])
+        XCTAssertEqual(strict.status, 1)
+        XCTAssertTrue(strict.stdout.contains("snapshot_saved"))
+        XCTAssertTrue(strict.stderr.hasPrefix("Strict mode failed:"))
     }
 
     func testSaveAtomicallyReplacesFileAndCountsOnlySuccessfulProviders() throws {
@@ -505,6 +568,14 @@ final class SweepPkgCLITests: XCTestCase {
         try Data(repeating: 65, count: 65536).write(to: cli.directory.appendingPathComponent("node_modules/app/blob"))
         let args = ["size", "--current-env-only", "--provider", "npm"]
         let full = try cli.run(args + ["--json"]).jsonObject()
+        let query = try cli.run(args + ["LIB", "--sort", "exclusive", "--json"]).jsonObject()
+        XCTAssertEqual(query["query"] as? String, "LIB")
+        XCTAssertEqual(query["sortBy"] as? String, "exclusive")
+        let matches = try XCTUnwrap(query["packages"] as? [[String: Any]])
+        XCTAssertEqual(matches.compactMap { $0["name"] as? String }, ["lib"])
+        XCTAssertEqual(matches.first?["exclusiveBytes"] as? Int, 0)
+        XCTAssertEqual(query["summary"] as? [String: Int], full["summary"] as? [String: Int])
+        XCTAssertEqual(try cli.run(args + ["absent"]).stdout, "No matching package found for 'absent'.\n")
         let top = try cli.run(args + ["--top", "1", "--json"]).jsonObject()
         XCTAssertEqual(top["summary"] as? [String: Int], full["summary"] as? [String: Int])
         XCTAssertEqual((top["summary"] as? [String: Int])?["measuredPackages"], 2)
@@ -598,7 +669,7 @@ final class SweepPkgCLITests: XCTestCase {
     func testUsageErrorsExitTwoBeforeScanning() throws {
         let cli = try fixture()
         for args in [[], ["snapshot"], ["unknown"], ["providers", "--unknown"], ["list", "--provider"], ["search"], ["snapshot", "save"],
-                     ["snapshot", "diff", "only-one"], ["snapshot", "save", "out", "--json"]] {
+                     ["snapshot", "diff", "only-one"]] {
             let result = try cli.run(args)
             XCTAssertEqual(result.status, 2, args.description)
             XCTAssertEqual(result.stdout, "")

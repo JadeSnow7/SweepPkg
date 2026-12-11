@@ -95,7 +95,7 @@ public struct PackageRecord: Codable, Equatable, Sendable {
 public enum ProviderScanStatus: String, Codable, Sendable {
     case ok, notInstalled, failed
 
-    fileprivate static func fields(_ status: PackageScanResult.Status) -> (Self, String?) {
+    static func fields(_ status: PackageScanResult.Status) -> (Self, String?) {
         switch status {
         case .ok: (.ok, nil)
         case .notInstalled: (.notInstalled, nil)

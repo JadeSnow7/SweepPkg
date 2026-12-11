@@ -7,6 +7,7 @@ struct DepsCommand: AsyncParsableCommand {
         abstract: "Inspect package dependencies and removal impact.",
         discussion: """
             Supply a name to see what depends on it. Omit the name to list packages with no dependents.
+            In JSON output, transitiveDependents includes direct dependents.
 
               sweep-pkg deps openssl@3 --provider homebrew_formula
             """

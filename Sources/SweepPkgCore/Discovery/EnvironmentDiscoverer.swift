@@ -187,17 +187,19 @@ public struct PythonEnvironmentDiscoverer: EnvironmentDiscovering {
                 isActive: active, homeDir: homeDir, arch: arch, identityPath: isVenv ? root.path : key.path
             ))
         }
-        if options.includeMultipleEnvironments {
-            for variable in ["VIRTUAL_ENV", "CONDA_PREFIX"] {
-                if let value = environment[variable], !value.isEmpty {
-                    add(directory(value).appendingPathComponent("bin/python3"), active: true, conda: variable == "CONDA_PREFIX")
+        if !options.onlyExplicitEnvironments {
+            if options.includeMultipleEnvironments {
+                for variable in ["VIRTUAL_ENV", "CONDA_PREFIX"] {
+                    if let value = environment[variable], !value.isEmpty {
+                        add(directory(value).appendingPathComponent("bin/python3"), active: true, conda: variable == "CONDA_PREFIX")
+                    }
                 }
             }
+            let active = options.includeMultipleEnvironments
+                ? ToolLocator.find("python3", environment: environment, searchPaths: [])?.path : primaryExecutablePath
+            if let active { add(URL(fileURLWithPath: active), active: true) }
+            guard options.includeMultipleEnvironments else { return found }
         }
-        let active = options.includeMultipleEnvironments
-            ? ToolLocator.find("python3", environment: environment, searchPaths: [])?.path : primaryExecutablePath
-        if let active { add(URL(fileURLWithPath: active), active: true) }
-        guard options.includeMultipleEnvironments else { return found }
 
         let workingDirectory = directory(options.workingDirectory)
         for path in options.extraEnvironmentPaths {
@@ -207,6 +209,7 @@ public struct PythonEnvironmentDiscoverer: EnvironmentDiscovering {
                 add(location.appendingPathComponent(suffix))
             }
         }
+        if options.onlyExplicitEnvironments { return found }
         for suffix in [".venv/bin/python3", "venv/bin/python3"] { add(workingDirectory.appendingPathComponent(suffix)) }
         for path in searchPaths {
             for file in children(of: directory(path)) {
@@ -282,15 +285,18 @@ public struct NodeEnvironmentDiscoverer: EnvironmentDiscovering {
                 isActive: active, homeDir: homeDir, arch: arch
             ))
         }
-        let active = options.includeMultipleEnvironments
-            ? ToolLocator.find("npm", environment: environment, searchPaths: [])?.path : primaryExecutablePath
-        if let active { add(URL(fileURLWithPath: active), active: true) }
-        guard options.includeMultipleEnvironments else { return found }
+        if !options.onlyExplicitEnvironments {
+            let active = options.includeMultipleEnvironments
+                ? ToolLocator.find("npm", environment: environment, searchPaths: [])?.path : primaryExecutablePath
+            if let active { add(URL(fileURLWithPath: active), active: true) }
+            guard options.includeMultipleEnvironments else { return found }
+        }
         for path in options.extraEnvironmentPaths {
             let location = URL(fileURLWithPath: path, relativeTo: directory(options.workingDirectory)).absoluteURL
             if location.lastPathComponent == "npm" { add(location) }
             add(location.appendingPathComponent("bin/npm"))
         }
+        if options.onlyExplicitEnvironments { return found }
         for source in versions {
             for file in source.executables(named: "npm") { add(file) }
         }

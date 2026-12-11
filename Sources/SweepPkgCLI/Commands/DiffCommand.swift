@@ -8,6 +8,8 @@ struct DiffCommand: ParsableCommand {
         abstract: "Compare packages and dependencies in two snapshots.",
         discussion: """
             Pass the older file first to see additions, removals, and changes since that snapshot.
+            A successful comparison exits with code 0 regardless of changes or incomparable entries.
+            For automation, inspect summary in --json output.
 
               sweep-pkg snapshot diff before.json after.json
             """

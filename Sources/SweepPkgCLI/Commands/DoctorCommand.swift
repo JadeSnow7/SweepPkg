@@ -8,6 +8,7 @@ struct DoctorCommand: AsyncParsableCommand {
         abstract: "Find missing paths and broken symbolic links.",
         discussion: """
             Scan live installations, or check the paths recorded in a saved snapshot against this machine.
+            The exit code is 0 even when broken paths are found. For automation, inspect summary.issueCount in --json output.
 
               sweep-pkg doctor --snapshot before.json
             """
@@ -23,8 +24,9 @@ struct DoctorCommand: AsyncParsableCommand {
         let results: [PackageScanResult]
         let document: DoctorDocument
         if let snapshot {
-            guard selection.provider.isEmpty, selection.envPath.isEmpty, !selection.currentEnvOnly, !selection.strict else {
-                throw ValidationError("Cannot combine --snapshot with --provider, --env-path, --current-env-only, or --strict.")
+            guard selection.provider.isEmpty, selection.envPath.isEmpty, !selection.currentEnvOnly,
+                  !selection.onlyEnvPath, !selection.strict else {
+                throw ValidationError("Cannot combine --snapshot with --provider, --env-path, --only-env-path, --current-env-only, or --strict.")
             }
             results = []
             let loaded = try SnapshotStore.load(from: URL(fileURLWithPath: snapshot))

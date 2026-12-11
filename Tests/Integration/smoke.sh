@@ -78,7 +78,21 @@ if kind in {"providers", "list", "search", "snapshot"}:
                 for field in ("name", "version", "environmentId", "fingerprint", "instanceId"):
                     assert isinstance(package[field], str), (path, field)
 
-if kind == "search":
+if kind == "list_summary":
+    providers = document["providers"]
+    for provider in providers:
+        assert "packages" not in provider, path
+        assert provider["packageCount"] == sum(e["packageCount"] for e in provider["environments"]), path
+        assert all("packages" not in e for e in provider["environments"]), path
+    assert document["totalPackages"] == sum(p["packageCount"] for p in providers), path
+elif kind == "snapshot_saved":
+    assert document["file"] == options[0], path
+    with open(document["file"], encoding="utf-8") as source:
+        snapshot = json.load(source)
+    assert document["scope"] == snapshot["scope"], path
+    assert document["providerCount"] == len(snapshot["providers"]), path
+    assert document["packageCount"] == sum(len(p["packages"]) for p in snapshot["providers"]), path
+elif kind == "search":
     assert document["query"] == "openssl", path
 elif kind == "snapshot":
     assert document["scope"] == default_ids, path
@@ -92,7 +106,10 @@ elif kind in {"deps", "duplicates", "doctor", "size"}:
     if kind == "doctor":
         assert document["source"] == "snapshot", path
     if kind == "size":
-        assert len(document["packages"]) <= 5, path
+        metric, limit = options
+        assert document["sortBy"] == metric and len(document["packages"]) <= int(limit), path
+        sizes = [p.get(metric + "Bytes", -1) for p in document["packages"]]
+        assert sizes == sorted(sizes, reverse=True), path
 elif kind == "diff":
     for field in ("before", "after", "summary"):
         assert isinstance(document[field], dict), path
@@ -118,6 +135,8 @@ expect_exit 0 list --json >"$TMP/list.json"
 check_json list "$TMP/list.json"
 expect_exit 0 list --current-env-only --json >"$TMP/current.json"
 check_json list "$TMP/current.json"
+expect_exit 0 list --summary --current-env-only --json >"$TMP/summary.json"
+check_json list_summary "$TMP/summary.json"
 expect_exit 0 search openssl --json >"$TMP/search.json"
 check_json search "$TMP/search.json"
 
@@ -137,8 +156,11 @@ done
 expect_exit 0 doctor --snapshot "$TMP/before.json" --json >"$TMP/doctor.json"
 check_json doctor "$TMP/doctor.json"
 expect_exit 0 size --current-env-only --top 5 --json >"$TMP/size.json"
-check_json size "$TMP/size.json"
-expect_exit 0 snapshot save "$TMP/nodeps.json" --current-env-only --no-deps >/dev/null
+check_json size "$TMP/size.json" own 5
+expect_exit 0 size --sort closure --top 3 --current-env-only --json >"$TMP/closure.json"
+check_json size "$TMP/closure.json" closure 3
+expect_exit 0 snapshot save "$TMP/nodeps.json" --current-env-only --no-deps --json >"$TMP/saved.json"
+check_json snapshot_saved "$TMP/saved.json" "$TMP/nodeps.json"
 check_json snapshot "$TMP/nodeps.json" no-deps
 expect_exit 2 size --top 0 >/dev/null
 expect_exit 2 deps foo --leaves >/dev/null
@@ -186,6 +208,7 @@ if ! grep -Fq 'Did you mean homebrew_formula' "$TMP/stderr"; then
     cat "$TMP/stderr" >&2
     exit 1
 fi
+expect_exit 2 list --only-env-path >/dev/null
 expect_exit 2 list --env-path "$TMP/does-not-exist" >/dev/null
 
 printf 'SweepPkg smoke checks passed.\n'
