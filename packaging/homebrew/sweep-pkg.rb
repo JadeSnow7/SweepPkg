@@ -4,18 +4,17 @@ class SweepPkg < Formula
   version "0.1.0"
   license "Apache-2.0"
 
-  # Replace both placeholder hashes with the values from SHA256SUMS.txt before publishing to the tap.
   on_macos do
     on_arm do
       url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.1.0/sweep-pkg_0.1.0_darwin_arm64.tar.gz"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+      sha256 "2c4df7ef2529db6765cbc4ca860350dd17092d410ad177bcb29e1eabec1bd30d"
     end
   end
 
   on_linux do
     on_intel do
       url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.1.0/sweep-pkg_0.1.0_linux_x86_64.tar.gz"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+      sha256 "a75a22c2524843fce5032bb79d9aa3d7ee8fedf04fa76d9d1b4d56faa826547a"
     end
   end
 

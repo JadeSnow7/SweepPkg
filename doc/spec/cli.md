@@ -1,6 +1,6 @@
 # 规格：命令行接口
 
-- 状态：已确认（M3 演进中）
+- 状态：已实现
 - 适用阶段：M0 + M1 + M2 + M3
 - 相关：[json-output.md](json-output.md)、[snapshot-diff.md](snapshot-diff.md)、[providers.md](providers.md)、[analysis.md](analysis.md)、[../decisions/0006-m3-release-and-ux.md](../decisions/0006-m3-release-and-ux.md)
 
