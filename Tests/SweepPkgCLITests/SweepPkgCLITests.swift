@@ -127,7 +127,7 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(version.status, 0)
         XCTAssertEqual(version.stdout, SweepPkgVersion.current + "\n")
         XCTAssertEqual(version.stderr, "")
-        let commands = ["providers", "list", "search", "snapshot", "deps", "duplicates", "doctor", "size", "graph", "memory", "worktrees", "artifacts", "caches", "disk", "completion"]
+        let commands = ["providers", "list", "search", "snapshot", "deps", "duplicates", "doctor", "size", "graph", "memory", "worktrees", "artifacts", "caches", "disk", "reclaim", "completion"]
         for command in [[]] + commands.map({ [$0] }) + [["snapshot", "save"], ["snapshot", "diff"]] {
             let result = try cli.run(command + ["--help"])
             XCTAssertEqual(result.status, 0)
@@ -855,6 +855,46 @@ extension SweepPkgCLITests {
             let result = try cli.run(args)
             XCTAssertEqual(result.status, 2, "\(args): \(result.stderr)")
             XCTAssertTrue(result.stdout.isEmpty)
+        }
+    }
+}
+
+extension SweepPkgCLITests {
+    func testReclaimJSONAndText() throws {
+        let cli = try fixture()
+        let env = ["HOME": cli.directory.path]
+        try Data().write(to: cli.directory.appendingPathComponent("package.json"))
+        let args = ["reclaim", "--root", ".", "--root", ".", "--no-ai-roots", "--no-packages", "--top", "0"]
+        let document = try cli.run(args + ["--json"], environment: env).jsonObject()
+        XCTAssertEqual(document["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(document["kind"] as? String, "reclaim")
+        XCTAssertEqual((document["scannedRoots"] as? [String])?.count, 1)
+        let items = try XCTUnwrap(document["items"] as? [[String: Any]])
+        XCTAssertEqual(items.count, 1)
+        let item = try XCTUnwrap(items.first)
+        XCTAssertEqual(item["source"] as? String, "artifact")
+        XCTAssertEqual(item["safety"] as? String, "caution")
+        let reasons = try XCTUnwrap(item["reasons"] as? [String])
+        let suggestion = try XCTUnwrap(item["suggestedCommand"] as? String)
+        let text = try cli.run(args + ["--no-color"], environment: env)
+        XCTAssertEqual(text.status, 0, text.stderr)
+        for value in ["Safe:", "Caution:", "SOURCE", "artifact", suggestion] + reasons {
+            XCTAssertTrue(text.stdout.contains(value), value)
+        }
+        XCTAssertFalse(text.stdout.contains("\u{1b}["))
+        let safe = try cli.run(args + ["--only-safe", "--json"], environment: env).jsonObject()
+        XCTAssertEqual((safe["items"] as? [[String: Any]])?.count, 0)
+        XCTAssertEqual((safe["summary"] as? [String: Int])?["itemCount"], 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cli.calls.path))
+    }
+
+    func testReclaimRejectsInvalidLimits() throws {
+        let cli = try fixture()
+        for (option, value) in [("--top", "-1"), ("--min-mb", "-1"), ("--stale-days", "-1"), ("--min-mb", String(Int64.max))] {
+            let result = try cli.run(["reclaim", option, value])
+            XCTAssertEqual(result.status, 2)
+            XCTAssertTrue(result.stdout.isEmpty)
+            XCTAssertTrue(result.stderr.contains(option))
         }
     }
 }

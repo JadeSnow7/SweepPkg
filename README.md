@@ -1,8 +1,8 @@
 # SweepPkg
 
-SweepPkg 是面向开发者和 AI Agent 的只读命令行工具，用于盘点已安装的软件包、比较环境变化和分析磁盘占用。
+SweepPkg 是面向开发者和 AI Agent 的只读命令行工具，提供**多环境包盘点与依赖图、单次内存快照、Git Worktree 安全审计、编译产物与包/AI 缓存分析，以及语义磁盘树与一站式可回收空间体检**。
 
-## 安装 v0.1.1
+## 安装 v0.2.0
 
 通过 Homebrew Tap（第三方软件源）安装预编译版本，支持 macOS arm64 和 Linux x86_64，并自动安装 zsh、bash、fish 补全脚本。
 
@@ -55,6 +55,18 @@ sweep-pkg size openjdk@17 --provider homebrew_formula --json
 sweep-pkg size --sort own --top 10
 ```
 
+深度开发空间诊断、依赖图导出与单次内存快照（v0.2.0 新增）：
+
+```sh
+sweep-pkg memory --top 10
+sweep-pkg graph --provider homebrew_formula --provider pip --no-size --json
+sweep-pkg worktrees --root ~/workspace --only-reclaimable
+sweep-pkg artifacts --root ~/workspace --stale-days 14
+sweep-pkg caches
+sweep-pkg disk ~/workspace/my-project --max-depth 2
+sweep-pkg reclaim --root ~/workspace --top 20
+```
+
 依赖分析支持 Homebrew Formula、pip、npm 和 RubyGems，在同一包管理器的同一环境内解析依赖。删除影响基于已采集的依赖信息。
 
 ## 命令
@@ -70,6 +82,13 @@ sweep-pkg size --sort own --top 10
 | `sweep-pkg duplicates` | 查找跨环境、跨包管理器或同一环境内多版本的重复安装 |
 | `sweep-pkg doctor` | 检查失效的安装路径、工具路径和符号链接 |
 | `sweep-pkg size [包名]` | 统计包自身、独占与共享依赖空间，支持单包查询与 `--sort`，全局对硬链接去重 |
+| `sweep-pkg graph` | 导出依赖星图结构（节点、边、环境星团、跨生态运行时关联，以及 `--diff` 快照变更标注） |
+| `sweep-pkg memory` | 单次本机内存快照（压力等级、Swap、构成明细与 Top N 进程） |
+| `sweep-pkg worktrees` | 审计 Git 仓库与工作树（覆盖 `--root` 与 T3/Codex/Cursor 目录），按安全等级输出清理依据 |
+| `sweep-pkg artifacts` | 按项目特征文件扫描可重建的编译产物与本地依赖（`.build`、`target`、`node_modules`、`out` 等） |
+| `sweep-pkg caches` | 扫描包管理器下载缓存与 AI Agent 缓存/历史会话/本地模型足迹 |
+| `sweep-pkg disk [路径]` | 生成带 8 大语义分类、安全等级与小项折叠守恒的目录树（为分块磁盘可视化预埋数据） |
+| `sweep-pkg reclaim` | 一站式聚合孤儿包、废弃工作树、编译产物与包/AI 缓存，自动去重并输出分级可回收清单 |
 | `sweep-pkg completion <Shell>` | 生成 zsh、bash 或 fish 的自动补全脚本 |
 | `sweep-pkg --version` | 显示版本 |
 | `sweep-pkg --help` 或 `sweep-pkg <命令> --help` | 查看帮助 |

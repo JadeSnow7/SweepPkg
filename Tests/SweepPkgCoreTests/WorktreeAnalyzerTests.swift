@@ -2,7 +2,7 @@ import Foundation
 @testable import SweepPkgCore
 import Testing
 
-private struct GitFixture {
+struct GitFixture {
     let root: URL
     let git: String
     var repo: URL { root.appendingPathComponent("main repo's files") }

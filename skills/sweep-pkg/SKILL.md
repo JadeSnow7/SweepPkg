@@ -1,11 +1,11 @@
 ---
 name: sweep-pkg
-description: Read-only package inventory, multi-environment discovery, dependency/removal-impact analysis, duplicate/broken-path detection, disk-usage attribution, and snapshot diff auditing using the `sweep-pkg` CLI. Use whenever an agent needs to inspect installed packages across Homebrew, npm, pip, RubyGems, Cargo, or uv Tools, audit environment changes before/after a task, or evaluate whether removing a package is safe.
+description: Read-only developer space, memory, and package diagnostics using the `sweep-pkg` CLI (v0.2.0). Covers installed packages (Homebrew, npm, pip, RubyGems, Cargo, uv Tools), dependency graph export (`graph`), one-shot memory snapshots (`memory`), Git worktree safety audits (`worktrees`), build artifact scanning (`artifacts`), package and AI Agent cache analysis (`caches`), semantic disk trees (`disk`), unified reclaim reports (`reclaim`), and before/after snapshot diffs.
 ---
 
-# SweepPkg Agent Skill (`sweep-pkg`)
+# SweepPkg Agent Skill (`sweep-pkg` v0.2.0)
 
-`sweep-pkg` is a strictly **read-only** CLI (never installs, upgrades, or uninstalls packages). Always pass `--json` when parsing results programmatically.
+`sweep-pkg` is a strictly **read-only** CLI (never installs, upgrades, uninstalls, or deletes files). Always pass `--json` when parsing results programmatically. Every JSON document uses `schemaVersion: 2`.
 
 ## Canonical Provider IDs
 
@@ -19,42 +19,70 @@ Always use these exact IDs with `--provider <id>` (repeatable):
 - `cargo` — Cargo binaries (`cargo`)
 - `uv_tool` — uv standalone CLI tools (`uv tool`)
 
-## High-Signal Patterns (Save Context & Latency)
+## High-Signal Developer Space & Memory Commands (v0.2.0)
+
+1. **One-shot developer disk triage (`reclaim`)**:
+   - Aggregates orphan packages, Git worktrees (including T3/Codex/Cursor roots), project build artifacts, and package/AI caches with white-box `safety` (`safe` / `caution` / `protected`), `reasons`, and `suggestedCommand` — with nested-path deduplication so reclaimable totals are never double-counted:
+     ```sh
+     sweep-pkg reclaim --root ~/workspace --top 20 --json
+     sweep-pkg reclaim --root ~/workspace --only-safe --no-packages --json
+     ```
+2. **One-shot system memory & pressure snapshot (`memory`)**:
+   ```sh
+   sweep-pkg memory --top 10 --json
+   sweep-pkg memory --top 0 --json   # skip ps process enumeration
+   ```
+3. **Git repository & AI worktree safety audit (`worktrees`)**:
+   - Read-only (`GIT_OPTIONAL_LOCKS=0`), checks untracked files, merge status vs default branch, unpushed commits, `prunable` registrations, and external-drive symlinks:
+     ```sh
+     sweep-pkg worktrees --root ~/workspace --only-reclaimable --json
+     sweep-pkg worktrees --root ./repo --no-ai-roots --stale-days 7 --json
+     ```
+4. **Project build artifacts (`artifacts`) & package/AI caches (`caches`)**:
+   ```sh
+   sweep-pkg artifacts --root ~/workspace --stale-days 14 --json
+   sweep-pkg caches --category all --json
+   sweep-pkg caches --category ai_cache --json
+   ```
+5. **Semantic disk tree for Treemap / directory triage (`disk`)**:
+   - Single-pass `lstat` + inode-deduplicated tree with 8 semantic categories (`package`, `package_cache`, `ai_cache`, `ai_data`, `build_artifact`, `git_worktree`, `git_object`, `general`) and exact byte-conserving sibling folding:
+     ```sh
+     sweep-pkg disk ~/workspace/my-project --max-depth 2 --top-children 10 --json
+     ```
+6. **Dependency graph export (`graph`)**:
+   - Exports `nodes`, `edges` (`depends_on`, `duplicate_of`), `clusters`, and verified cross-ecosystem `clusterLinks` (`runtime_provides`), or diffs two snapshots:
+     ```sh
+     sweep-pkg graph --provider homebrew_formula --provider pip --no-size --json
+     sweep-pkg graph --diff before.json after.json --json
+     ```
+
+## High-Signal Package Patterns (Save Context & Latency)
 
 1. **Isolate specific virtual environments (`--only-env-path`)**:
-   - By default, `--env-path` *adds* to host auto-discovery (which may scan 6+ host Python/Node installs).
-   - When auditing specific project environments, ALWAYS pair `--env-path` with `--only-env-path`:
-     ```sh
-     sweep-pkg list --provider pip --env-path ./projA/.venv --only-env-path --json
-     sweep-pkg duplicates --provider pip --env-path ./projA/.venv --env-path ./projB/.venv --only-env-path --json
-     ```
-2. **Get counts without dumping huge JSON (`list --summary`)**:
+   ```sh
+   sweep-pkg list --provider pip --env-path ./projA/.venv --only-env-path --json
+   sweep-pkg duplicates --provider pip --env-path ./projA/.venv --env-path ./projB/.venv --only-env-path --json
+   ```
+2. **Get package counts without dumping full lists (`list --summary`)**:
    ```sh
    sweep-pkg list --summary --provider homebrew_formula --provider uv_tool --json
    ```
 3. **Query a single package's disk attribution (`size <package>`)**:
    ```sh
    sweep-pkg size openjdk@17 --provider homebrew_formula --json
-   sweep-pkg size --provider homebrew_formula --sort own --top 5 --json
+   sweep-pkg size --provider homebrew_formula --sort exclusive --top 5 --json
    ```
-   `--sort` accepts `own` (default), `exclusive`, or `closure`. `ownBytes` = package's own files; `exclusiveBytes` = bytes reclaimable only by removing this package and its unshared dependencies; `sharedBytes` = shared dependency bytes; `closureBytes = exclusiveBytes + sharedBytes`.
-4. **Check removal risk (`deps <package>`)**:
+4. **Check removal risk (`deps <package>`) & broken paths (`doctor`)**:
    ```sh
    sweep-pkg deps openssl@4 --provider homebrew_formula --json
-   ```
-   `transitiveDependents` includes `directDependents`; read `directDependentCount`, `transitiveDependentCount`, and `isSafeToRemove`.
-5. **Check broken paths & dangling symlinks (`doctor`)**:
-   ```sh
    sweep-pkg doctor --current-env-only --json
    sweep-pkg doctor --snapshot ./before.json --json
    ```
 
 ## Task Audit Workflow (Before / After Snapshot Diff)
 
-Use this pattern to audit dependency changes caused by an automated task:
-
 ```sh
-# 1. Capture before snapshot (add --only-env-path for isolated venv tasks; --json prints structured summary)
+# 1. Capture before snapshot
 sweep-pkg snapshot save before.json --provider pip --env-path ./.venv --only-env-path --json
 
 # 2. Execute the task that modifies packages
@@ -62,8 +90,9 @@ sweep-pkg snapshot save before.json --provider pip --env-path ./.venv --only-env
 # 3. Capture after snapshot with identical scope
 sweep-pkg snapshot save after.json --provider pip --env-path ./.venv --only-env-path --json
 
-# 4. Diff snapshots (compatible with both v1 and v2 snapshots)
+# 4. Diff snapshots or export a diff graph
 sweep-pkg snapshot diff before.json after.json --json
+sweep-pkg graph --diff before.json after.json --json
 ```
 
 ## JSON & Exit-Code Gotchas
@@ -71,9 +100,10 @@ sweep-pkg snapshot diff before.json after.json --json
 - **Exit code `0` means the command completed**, even when:
   - A provider failed or returned incomplete data (unless `--strict` is passed, which exits `1` after printing output);
   - `doctor` found broken paths — always inspect `summary.issueCount`;
-  - `snapshot diff` found changes or `incomparable` environments — always inspect `summary.added`, `summary.removed`, `summary.changed`, and `summary.incomparable`.
+  - `snapshot diff` found changes or `incomparable` environments — inspect `summary.added`, `summary.removed`, `summary.changed`, and `summary.incomparable`;
+  - `worktrees` / `artifacts` / `caches` / `reclaim` found `caution` items — always respect `safety` (`safe` vs `caution` vs `protected`) and `reasons` before suggesting deletion.
 - **Exit code `1`**: runtime error (unreadable/invalid snapshot, unsupported `schemaVersion > 2`, or `--strict` failure).
-- **Exit code `2`**: invalid CLI usage (unknown `--provider`, missing `--env-path`, conflicting flags).
+- **Exit code `2`**: invalid CLI usage (unknown `--provider`, missing `--env-path`, negative `--top`/`--stale-days`/`--max-depth`, conflicting flags).
 - **Environment key naming (v2 schema)**:
-  - `list`, `search`, `snapshot`: package items use `environmentId` (matching `environments[].id`).
+  - `list`, `search`, `snapshot`, `graph`: package items use `environmentId` (matching `environments[].id`).
   - `deps`, `duplicates`, `doctor`, `size`, `snapshot diff`: items use `environment`.

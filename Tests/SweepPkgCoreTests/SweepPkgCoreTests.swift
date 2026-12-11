@@ -3,6 +3,6 @@ import XCTest
 
 final class SweepPkgCoreTests: XCTestCase {
     func testInitialVersion() {
-        XCTAssertEqual(SweepPkgVersion.current, "0.1.1")
+        XCTAssertEqual(SweepPkgVersion.current, "0.2.0")
     }
 }

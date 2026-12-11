@@ -30,7 +30,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | `schemaVersion` | 结构版本号，整数（当前为 `2`） |
-| `kind` | 文档类型：`providers`、`list`、`list_summary`、`search`、`snapshot`、`snapshot_saved`、`diff`、`deps`、`duplicates`、`doctor`、`size`（分析类文档详见 [analysis.md](analysis.md)） |
+| `kind` | 文档类型：`providers`、`list`、`list_summary`、`search`、`snapshot`、`snapshot_saved`、`diff`、`deps`、`duplicates`、`doctor`、`size`（分析类文档详见 [analysis.md](analysis.md)）、`graph`、`memory`、`worktrees`、`artifacts`、`caches`、`disk`、`reclaim`（开发空间与 UI 数据底座文档详见 [v0.2.0.md](v0.2.0.md)） |
 | `generatedAt` | 生成时间 |
 | `tool` | 生成它的程序名和版本 |
 

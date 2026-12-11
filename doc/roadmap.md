@@ -2,7 +2,7 @@
 
 - 状态：已确认
 - 最后更新：2026-12-11
-- 当前阶段：**`v0.1.1` 已发布；正在推进 `v0.2.0`（开发空间深度分析、内存快照与 UI 数据底座），随后进入 M4（Atomium 集成）**
+- 当前阶段：**`v0.2.0`（开发空间深度分析、内存快照与 UI 数据底座）已完成并发布；下一阶段 M4（Atomium 集成）**
 
 ## 一句话目标
 
@@ -25,7 +25,7 @@ flowchart LR
 | M1 | 第 2–3 周 | 识别多个运行环境，给每个安装实例一个稳定标识；新增 Cargo、uv 适配器 | 已完成（见 [acceptance/m1.md](acceptance/m1.md)） |
 | M2 | 第 4 周 | 分析重复安装、依赖关系、失效路径和磁盘占用 | 已完成（见 [acceptance/m2.md](acceptance/m2.md)） |
 | M3 | 第 5 周 | 完善终端体验和文档，发布 v0.1.0 / v0.1.1，提供 Homebrew Tap 与官方 Skill | 已完成（见 [acceptance/m3.md](acceptance/m3.md)） |
-| v0.2.0 | 第 6 周 | 预埋依赖星图与语义磁盘分块树数据底座；新增内存快照、Git/Worktree、编译产物、包/AI 缓存与一站式可回收体检 | 进行中（见 [ADR 0007](decisions/0007-v020-dev-space-and-ui-foundation.md)、[spec/v0.2.0.md](spec/v0.2.0.md)） |
+| v0.2.0 | 第 6 周 | 预埋依赖星图与语义磁盘分块树数据底座；新增内存快照、Git/Worktree、编译产物、包/AI 缓存与一站式可回收体检 | 已完成（见 [ADR 0007](decisions/0007-v020-dev-space-and-ui-foundation.md)、[spec/v0.2.0.md](spec/v0.2.0.md)） |
 | M4 | 第 7 周 | Atomium 在 Agent 任务前后调用快照与空间体检，生成依赖与空间变更报告 | 未开始 |
 
 时间是建议值。每个阶段以"完成标准"全部满足为准，进度取决于实机验收和扫描质量。

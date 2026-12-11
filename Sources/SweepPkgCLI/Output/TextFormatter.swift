@@ -300,3 +300,22 @@ extension TextFormatter {
         return lines.joined(separator: "\n")
     }
 }
+
+extension TextFormatter {
+    static func reclaim(_ document: ReclaimDocument, style: TerminalStyle) -> String {
+        let s = document.summary
+        var lines = [style.bold("Reclaimable space"), "\(s.itemCount) items · \(bytes(s.totalBytes))",
+                     "Safe: \(bytes(s.safeBytes)) (\(s.safeCount)) · Caution: \(bytes(s.cautionBytes)) (\(s.cautionCount))"]
+        if !document.bySource.isEmpty {
+            let rows = document.bySource.map { [$0.source.rawValue, String($0.count), bytes($0.safeBytes), bytes($0.cautionBytes)] }
+            lines += ["", table([["SOURCE", "ITEMS", "SAFE", "CAUTION"].map(style.bold)] + rows, rightAlignedColumns: [1, 2, 3])]
+        }
+        for item in document.items {
+            lines.append("\n\(grade(item.safety, style: style))  \(item.title)  \(bytes(item.sizeBytes))")
+            if let path = item.path { lines.append("  " + path) }
+            lines.append("  " + item.reasons.joined(separator: " · "))
+            if let command = item.suggestedCommand { lines.append("  " + command) }
+        }
+        return lines.joined(separator: "\n")
+    }
+}

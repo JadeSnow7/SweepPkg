@@ -16,11 +16,38 @@ esac
 TMP=$(mktemp -d)
 trap 'rm -rf -- "$TMP"' EXIT
 
+# Keep installed software and user caches out of the release-binary checks.
+workspace="$TMP/workspace"
+home_dir="$TMP/home"
+fixture_bin="$TMP/env/bin"
+mkdir -p "$fixture_bin" "$workspace/.build" "$home_dir/.codex/cache"
+touch "$workspace/Package.swift"
+printf 'build payload\n' >"$workspace/.build/product"
+printf 'cache payload\n' >"$home_dir/.codex/cache/content"
+git init -q "$workspace"
+
+cat >"$fixture_bin/provider" <<'SH'
+#!/bin/sh
+case "${0##*/} $*" in
+    'cargo install --list') echo 'smoke-tool v1.0.0:' ;;
+    'npm ls -g --depth=0 --json') echo '{"dependencies":{}}' ;;
+    'python3 -m pip list --format=json --verbose') echo '[]' ;;
+    'brew --prefix'|'gem env gemdir'|'npm root -g') echo "$HOME" ;;
+    'brew list --formula --versions'|'brew list --cask --versions'|'gem list --local'|'uv tool list --show-paths --color never') ;;
+    *) exit 1 ;;
+esac
+SH
+chmod +x "$fixture_bin/provider"
+for tool in brew cargo gem npm python3 uv; do
+    ln "$fixture_bin/provider" "$fixture_bin/$tool"
+done
+isolated_env=(--env-path "$TMP/env" --only-env-path)
+
 expect_exit() {
     local expected=$1
     shift
     local actual=0
-    "$sweep_pkg" "$@" 2>"$TMP/stderr" || actual=$?
+    HOME="$home_dir" CARGO_HOME="$home_dir/.cargo" PATH="$fixture_bin:$PATH" "$sweep_pkg" "$@" 2>"$TMP/stderr" || actual=$?
     if [[ "$actual" -ne "$expected" ]]; then
         printf 'Expected exit %s, got %s when running:' "$expected" "$actual" >&2
         printf ' %q' "$sweep_pkg" "$@" >&2
@@ -110,6 +137,23 @@ elif kind in {"deps", "duplicates", "doctor", "size"}:
         assert document["sortBy"] == metric and len(document["packages"]) <= int(limit), path
         sizes = [p.get(metric + "Bytes", -1) for p in document["packages"]]
         assert sizes == sorted(sizes, reverse=True), path
+elif kind == "memory":
+    assert document["summary"]["totalBytes"] > 0 and 0 < len(document["topProcesses"]) <= 3, path
+elif kind == "graph":
+    assert document["mode"] == "live" and "totalBytes" not in document["summary"], path
+    assert [(n["provider"], n["name"]) for n in document["nodes"]] == [("cargo", "smoke-tool")], path
+elif kind == "worktrees":
+    assert document["summary"]["repositoryCount"] == 1 and document["worktrees"][0]["isMain"], path
+elif kind == "artifacts":
+    assert [a["kind"] for a in document["artifacts"]] == ["swift_build"], path
+elif kind == "caches":
+    assert [e["category"] for e in document["entries"]] == ["ai_cache"], path
+elif kind == "disk":
+    assert document["summary"]["totalPhysicalBytes"] == document["root"]["physicalBytes"] > 0, path
+elif kind == "reclaim":
+    items = document["items"]
+    assert [i["source"] for i in items] == ["cache", "artifact"], path
+    assert document["summary"]["totalBytes"] == sum(i["sizeBytes"] for i in items), path
 elif kind == "diff":
     for field in ("before", "after", "summary"):
         assert isinstance(document[field], dict), path
@@ -118,7 +162,8 @@ elif kind == "diff":
 PY
 }
 
-expect_exit 0 --version >/dev/null
+expect_exit 0 --version >"$TMP/version"
+[[ "$(<"$TMP/version")" == "0.2.0" ]]
 expect_exit 0 --help >/dev/null
 TERM=xterm-256color NO_COLOR= expect_exit 0 providers | check_no_ansi
 TERM=xterm-256color NO_COLOR= expect_exit 0 list --current-env-only | check_no_ansi
@@ -131,17 +176,17 @@ expect_exit 2 completion powershell >/dev/null
 
 expect_exit 0 providers --json >"$TMP/providers.json"
 check_json providers "$TMP/providers.json"
-expect_exit 0 list --json >"$TMP/list.json"
+expect_exit 0 list "${isolated_env[@]}" --json >"$TMP/list.json"
 check_json list "$TMP/list.json"
 expect_exit 0 list --current-env-only --json >"$TMP/current.json"
 check_json list "$TMP/current.json"
 expect_exit 0 list --summary --current-env-only --json >"$TMP/summary.json"
 check_json list_summary "$TMP/summary.json"
-expect_exit 0 search openssl --json >"$TMP/search.json"
+expect_exit 0 search openssl "${isolated_env[@]}" --json >"$TMP/search.json"
 check_json search "$TMP/search.json"
 
 for snapshot in "$TMP/before.json" "$TMP/after.json"; do
-    expect_exit 0 snapshot save "$snapshot" >"$TMP/save.stdout"
+    expect_exit 0 snapshot save "$snapshot" "${isolated_env[@]}" >"$TMP/save.stdout"
     if [[ -s "$TMP/save.stdout" || ! -f "$snapshot" ]]; then
         printf 'Expected a saved snapshot at %s and empty stdout.\n' "$snapshot" >&2
         exit 1
@@ -210,5 +255,20 @@ if ! grep -Fq 'Did you mean homebrew_formula' "$TMP/stderr"; then
 fi
 expect_exit 2 list --only-env-path >/dev/null
 expect_exit 2 list --env-path "$TMP/does-not-exist" >/dev/null
+
+check_command() {
+    local kind=$1
+    shift
+    expect_exit 0 "$kind" "$@" --json >"$TMP/$kind.json"
+    check_json "$kind" "$TMP/$kind.json"
+}
+
+check_command memory --top 3
+check_command graph --no-size --provider cargo
+check_command worktrees --root "$workspace" --no-ai-roots
+check_command artifacts --root "$workspace"
+check_command caches
+check_command disk "$workspace"
+check_command reclaim --root "$workspace" --no-ai-roots --no-packages
 
 printf 'SweepPkg smoke checks passed.\n'
