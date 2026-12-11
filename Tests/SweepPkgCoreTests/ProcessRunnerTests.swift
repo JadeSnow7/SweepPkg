@@ -31,6 +31,54 @@ struct ProcessRunnerTests {
         #expect(result.reason == .startFailed && result.exitCode == nil && result.terminationStatus == nil)
     }
 
+    @Test func concurrentChildrenKeepBothStreamsSeparate() async {
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<40 {
+                group.addTask {
+                    let result = await runner.run(executable: "/bin/sh", arguments: [
+                        "-c", #"printf 'out-%s' "$1"; printf 'err-%s' "$1" >&2"#, "sh", String(index),
+                    ])
+                    #expect(result.reason == .exit && result.exitCode == 0)
+                    #expect(result.stdout == Data("out-\(index)".utf8))
+                    #expect(result.stderr == Data("err-\(index)".utf8))
+                    #expect(!result.stdoutTruncated && !result.stderrTruncated && !result.outputMayBeIncomplete)
+                }
+            }
+        }
+    }
+
+    #if os(Linux)
+    @Test func releasesBothCaptureDescriptors() async throws {
+        let result = await runner.run(executable: "/bin/sh", arguments: [
+            "-c", "readlink /proc/$$/fd/1; readlink /proc/$$/fd/2 >&2",
+        ])
+        let pipes = [result.stdout, result.stderr].map {
+            String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .newlines)
+        }
+        try #require(result.exitCode == 0 && pipes.allSatisfy { $0.hasPrefix("pipe:[") })
+        // Identify these specific pipes: other suites can open or close unrelated fds concurrently.
+        let directory = "/proc/self/fd"
+        for fd in try FileManager.default.contentsOfDirectory(atPath: directory) {
+            if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: directory + "/" + fd) {
+                #expect(!pipes.contains(target))
+            }
+        }
+    }
+    #endif
+
+    @Test func inheritedWriterDoesNotHideChildExit() async throws {
+        let python = try #require(ToolLocator.find("python3"))
+        let runner = ProcessRunner(config: .init(maxOutputSize: 32, timeout: 1))
+        let result = await runner.run(executable: python.path, arguments: ["-c", """
+            import subprocess, sys
+            subprocess.Popen([sys.executable, "-c", "import time; time.sleep(4); print('late')"])
+            print('parent')
+            """])
+        #expect(result.reason == .exit && result.exitCode == 0)
+        #expect(result.stdout == Data("parent\n".utf8))
+        #expect(result.outputMayBeIncomplete)
+    }
+
     @Test func timeoutLetsTheProcessHandleTerm() async throws {
         let python = try #require(ToolLocator.find("python3"))
         let runner = ProcessRunner(config: .init(maxOutputSize: 32, timeout: 0.5))
