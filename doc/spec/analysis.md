@@ -64,7 +64,9 @@
       "transitiveDependencies": ["ca-certificates"],
       "unresolvedDependencies": [],
       "directDependents": ["python@3.14", "curl"],
+      "directDependentCount": 2,
       "transitiveDependents": ["python@3.14", "curl", "gh"],
+      "transitiveDependentCount": 3,
       "isSafeToRemove": false
     }
   ]
@@ -213,4 +215,4 @@
 }
 ```
 
-默认按 `ownBytes` 降序排列（同字节时按 `provider` → `name` → `version` → `instanceId` 固定排序）；传入 `--top <N>` 时只保留前 `N` 条包明细（`summary` 和 `byProvider` 仍反映全量统计）。
+默认按 `ownBytes` 降序排列（同字节时按 `provider` → `name` → `version` → `instanceId` 固定排序）；支持通过 `--sort own|exclusive|closure` 调整排序指标（对应输出 `sortBy` 字段），支持可选 `<包名>` 参数精准查询单包归因（对应输出 `query` 字段）；传入 `--top <N>` 时只保留前 `N` 条包明细（`summary` 和 `byProvider` 仍反映全量统计）。

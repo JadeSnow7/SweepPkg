@@ -30,11 +30,15 @@
 | `--strict` | `list`、`search`、`snapshot save`、`deps`、`duplicates`、`doctor`、`size` | 若任一适配器或环境扫描失败（`failed`）或不完整（`complete = false`），在照常输出结果后返回退出码 `1` |
 | `--provider <id>` | `list`、`search`、`snapshot save`、`deps`、`duplicates`、`doctor`、`size` | 只扫描指定包管理器。可重复使用，如 `--provider npm --provider cargo`。可用 id：`homebrew_formula`、`homebrew_cask`、`npm`、`pip`、`gem`、`cargo`、`uv_tool` |
 | `--env-path <路径>` | `list`、`search`、`snapshot save`、`deps`、`duplicates`、`doctor`、`size` | 显式纳入扫描的虚拟环境目录、项目目录（含 `.venv`/`venv`）或解释器可执行文件路径，可重复使用 |
+| `--only-env-path` | `list`、`search`、`snapshot save`、`deps`、`duplicates`、`doctor`、`size` | 仅扫描通过 `--env-path` 显式指定的 Python/Node 环境，跳过宿主机其他环境自动发现（必须与至少一个 `--env-path` 联用，不能与 `--current-env-only` 同时使用） |
 | `--current-env-only` | `list`、`search`、`snapshot save`、`deps`、`duplicates`、`doctor`、`size` | 只扫描当前 `PATH` 激活的默认环境，不执行多环境发现（兼容 M0 单环境模式） |
+| `--summary` | `list` | 仅输出各适配器与环境的包数量摘要（不输出完整包明细），便于快速统计与节省上下文 |
+| `--json` | 全部命令（除 `completion`） | 输出 JSON（当前 `schemaVersion: 2`）。`snapshot save --json` 在写完快照文件后向标准输出打印结构化保存摘要 |
 | `--no-deps` | `snapshot save` | 跳过轻量依赖元数据采集 |
 | `--leaves` | `deps` | 列出无人依赖的顶层包（不带 `<包名>` 时的默认行为） |
-| `--snapshot <文件>` | `doctor` | 对已有快照文件进行离线失效路径检查（兼容 v1 与 v2 快照） |
-| `--top <N>` | `size` | 仅显示占用最高的前 N 个包（汇总统计仍基于全量扫描） |
+| `--snapshot <文件>` | `doctor` | 对已有快照文件进行离线失效路径检查（兼容 v1 与 v2 快照）。注意：发现失效路径时退出码仍为 `0`，自动化请检查 JSON 的 `summary.issueCount` |
+| `--top <N>` | `size` | 仅显示按 `--sort` 排序后占用最高的前 N 个包（汇总统计仍基于全量扫描） |
+| `--sort <own\|exclusive\|closure>` | `size` | 指定包明细排序指标，默认 `own`（`ownBytes` 降序）；可搭配可选 `<包名>` 参数精准查询单个包的字节归因 |
 
 `--provider` 给了不存在的 id 时，按用法错误处理（退出码 2），并列出可用 id。
 `--env-path` 给了不存在的路径时，按用法错误处理（退出码 2），给出清晰错误提示。

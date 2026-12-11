@@ -30,7 +30,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | `schemaVersion` | 结构版本号，整数（当前为 `2`） |
-| `kind` | 文档类型：`providers`、`list`、`search`、`snapshot`、`diff`、`deps`、`duplicates`、`doctor`、`size`（分析类文档详见 [analysis.md](analysis.md)） |
+| `kind` | 文档类型：`providers`、`list`、`list_summary`、`search`、`snapshot`、`snapshot_saved`、`diff`、`deps`、`duplicates`、`doctor`、`size`（分析类文档详见 [analysis.md](analysis.md)） |
 | `generatedAt` | 生成时间 |
 | `tool` | 生成它的程序名和版本 |
 
@@ -232,10 +232,11 @@
 - `DiffDocument` 的 `changes[]` 与 `incomparable[]` 新增可选 `environment` 字段，比较粒度细化至环境维度。
 - `SnapshotStore` 与 `SnapshotDiffer` 向后兼容读取 `schemaVersion: 1` 快照。
 
-### v2 追加可选字段（M2，不升版本）
+### v2 追加可选字段（M2 / v0.1.1，不升版本）
 - `PackageRecord` 追加可选 `dependencies` 字段（直接依赖包名列表）。
 - `DiffDocument` 追加可选 `dependencyChanges` 字段（记录同环境内已有包的直接依赖新增/移除）。
 - 新增 4 类分析文档：`kind` 为 `deps`、`duplicates`、`doctor`、`size`（结构见 [analysis.md](analysis.md)）。
+- v0.1.1 新增轻量 Agent 摘要文档：`list --summary --json`（`kind: "list_summary"`）与 `snapshot save --json`（`kind: "snapshot_saved"`）；`DepsMatchRecord` 追加 `directDependentCount`、`transitiveDependentCount`；`SizeDocument` 追加可选 `query`、`sortBy`；v1→v2 `not_in_scope` 补充 `detail` 解释。
 
 ## 版本规则
 
