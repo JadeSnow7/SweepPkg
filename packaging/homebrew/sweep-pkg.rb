@@ -1,20 +1,20 @@
 class SweepPkg < Formula
   desc "Read-only package inventory and analysis for developers and AI agents"
   homepage "https://github.com/JadeSnow7/SweepPkg"
-  version "0.1.0"
+  version "0.1.1"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.1.0/sweep-pkg_0.1.0_darwin_arm64.tar.gz"
-      sha256 "2c4df7ef2529db6765cbc4ca860350dd17092d410ad177bcb29e1eabec1bd30d"
+      url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.1.1/sweep-pkg_0.1.1_darwin_arm64.tar.gz"
+      sha256 "8187153ef64cbf18da49bd80d3e3f1fde89b3b2b19e6a7fee0ba4f027c544828"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.1.0/sweep-pkg_0.1.0_linux_x86_64.tar.gz"
-      sha256 "a75a22c2524843fce5032bb79d9aa3d7ee8fedf04fa76d9d1b4d56faa826547a"
+      url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.1.1/sweep-pkg_0.1.1_linux_x86_64.tar.gz"
+      sha256 "a854527609fb2987606d4043cfc44544955226c2e1e8272c2db478890181528e"
     end
   end
 
