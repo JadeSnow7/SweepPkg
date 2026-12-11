@@ -2,7 +2,7 @@
 
 - 状态：已确认
 - 最后更新：2026-12-11
-- 当前阶段：**M3 已完成（`v0.1.0` 已发布且实机 `brew install` 通过）；下一阶段 M4**
+- 当前阶段：**`v0.1.1` 已发布；正在推进 `v0.2.0`（开发空间深度分析、内存快照与 UI 数据底座），随后进入 M4（Atomium 集成）**
 
 ## 一句话目标
 
@@ -14,8 +14,9 @@
 flowchart LR
   M0["M0 · 第 1 周<br/>重新提取 + 首次验收"] --> M1["M1 · 第 2–3 周<br/>多环境 + 稳定实例标识"]
   M1 --> M2["M2 · 第 4 周<br/>依赖 / 重复安装 / 磁盘占用"]
-  M2 --> M3["M3 · 第 5 周<br/>体验打磨 + v0.1.0 发布"]
-  M3 --> M4["M4 · 第 6 周<br/>Atomium 集成"]
+  M2 --> M3["M3 · 第 5 周<br/>体验打磨 + v0.1.0/v0.1.1 发布"]
+  M3 --> V020["v0.2.0 · 开发空间深度分析<br/>星图/内存/Worktree/语义磁盘"]
+  V020 --> M4["M4 · Atomium 集成"]
 ```
 
 | 阶段 | 建议时间 | 目标 | 状态 |
@@ -23,8 +24,9 @@ flowchart LR
 | M0 | 第 1 周 | 从 SwiftSweep 提取扫描代码，做出首版 5 个命令，在真实 Mac 上验收 | 已完成（见 [acceptance/m0.md](acceptance/m0.md)） |
 | M1 | 第 2–3 周 | 识别多个运行环境，给每个安装实例一个稳定标识；新增 Cargo、uv 适配器 | 已完成（见 [acceptance/m1.md](acceptance/m1.md)） |
 | M2 | 第 4 周 | 分析重复安装、依赖关系、失效路径和磁盘占用 | 已完成（见 [acceptance/m2.md](acceptance/m2.md)） |
-| M3 | 第 5 周 | 完善终端体验和文档，发布 v0.1.0，提供 Homebrew Tap 安装 | 已完成（见 [acceptance/m3.md](acceptance/m3.md)） |
-| M4 | 第 6 周 | Atomium 在 Agent 任务前后调用快照，生成依赖变更报告 | 未开始 |
+| M3 | 第 5 周 | 完善终端体验和文档，发布 v0.1.0 / v0.1.1，提供 Homebrew Tap 与官方 Skill | 已完成（见 [acceptance/m3.md](acceptance/m3.md)） |
+| v0.2.0 | 第 6 周 | 预埋依赖星图与语义磁盘分块树数据底座；新增内存快照、Git/Worktree、编译产物、包/AI 缓存与一站式可回收体检 | 进行中（见 [ADR 0007](decisions/0007-v020-dev-space-and-ui-foundation.md)、[spec/v0.2.0.md](spec/v0.2.0.md)） |
+| M4 | 第 7 周 | Atomium 在 Agent 任务前后调用快照与空间体检，生成依赖与空间变更报告 | 未开始 |
 
 时间是建议值。每个阶段以"完成标准"全部满足为准，进度取决于实机验收和扫描质量。
 
@@ -194,3 +196,7 @@ M0 相关的 5 项决定（D1–D4、D6）已确认并记入 [ADR 0003](decision
 | D15 | M3 Tap 仓库与发布时机 | 复用现有 `JadeSnow7/homebrew-tap`，双平台 CI 与验收通过后打 `v0.1.0` 并实装验收 | 统一管理个人 Tap，避免多仓库碎片化 | — | 已确认（ADR 0006） |
 | D16 | M3 是否加入 `--strict` | 加入 `--strict`，失败或不完整扫描时仍输出结果但返回退出码 `1` | 满足严格 CI 流水线需求 | — | 已确认（ADR 0006） |
 | D17 | M3 终端着色策略 | TTY 自动语义着色；管道 / `NO_COLOR` / `TERM=dumb` / `--no-color` / `--json` 自动去色 | 终端更易读，脚本与管道零污染 | 列宽计算需剥离 ANSI 控制符 | 已确认（ADR 0006） |
+| D18 | 原 SwiftSweep 能力取舍 | 保留并跨平台重构星图模型、语义分块树、Git/Worktree 与编译产物、白盒证据链、单次内存快照；继续舍弃提权/IO 监控/相似图/文件管理器 | 聚焦开发者空间与依赖诊断，保持跨平台零权限简洁优势 | 不覆盖非开发向个人文件管理 | 已确认（ADR 0007） |
+| D19 | v0.2.0 命令布局 | 新增 7 个平级只读命令：`graph`、`memory`、`worktrees`、`artifacts`、`caches`、`disk`、`reclaim` | 与现有平级分析命令一致，便于 Agent 按需低流量调用 | 顶层命令增至 16 个 | 已确认（ADR 0007） |
+| D20 | v0.2.0 JSON 版本策略 | 保持 `schemaVersion: 2`，新增命令使用独立 `kind`，坚持只读 + `suggestedCommand` | 零破坏兼容 `v0.1.x` 与 Atomium 集成 | 写操作延后独立规划 | 已确认（ADR 0007） |
+| D21 | 跨平台单次内存快照 | macOS 用 `host_statistics64` + `sysctlbyname`，Linux 读 `/proc/meminfo`，Top 进程用只读 `ps` | 零外部依赖、单次调用无常驻开销、双平台可测试 | 暂不做持续采样曲线 | 已确认（ADR 0007） |
