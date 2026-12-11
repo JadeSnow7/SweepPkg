@@ -46,6 +46,10 @@ public struct DependencyCollectionResult: Sendable, Equatable {
 
 extension Package {
     public var analysisKey: String {
-        instanceId ?? "\(providerID)::\(environmentId ?? "")::\(name)::\(version)"
+        instanceId ?? Self.analysisKey(provider: providerID, environment: environmentId, name: name, version: version)
+    }
+
+    static func analysisKey(provider: String, environment: String?, name: String, version: String) -> String {
+        "\(provider)::\(environment ?? "")::\(name)::\(version)"
     }
 }

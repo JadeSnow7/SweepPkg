@@ -5,6 +5,7 @@ struct ParsedPackageList {
         let name: String
         let version: String
         var location: String? = nil
+        var isDefaultGem = false
     }
 
     var entries: [Entry] = []
@@ -86,7 +87,7 @@ struct ProviderCommand: Sendable {
     func scan(
         options: ScanOptions = ScanOptions(), id: String, displayName: String, arguments: [String],
         requiresZeroExit: Bool = false, rootArguments: [String]? = nil,
-        relativePath: (String, String) -> String = { name, _ in name },
+        relativePath: (ParsedPackageList.Entry, URL) -> String? = { entry, _ in entry.name },
         parse: (CommandResult) -> ParsedPackageList?
     ) async -> PackageScanResult {
         let start = ProcessInfo.processInfo.systemUptime
@@ -131,9 +132,9 @@ struct ProviderCommand: Sendable {
             }
             let normalizer = found.normalizer
             let packages = scan.list.entries.map { entry in
-                let installPath = entry.location ?? root.map {
-                    URL(fileURLWithPath: $0, isDirectory: true)
-                        .appendingPathComponent(relativePath(entry.name, entry.version), isDirectory: true).path
+                let installPath = entry.location ?? root.flatMap {
+                    let directory = URL(fileURLWithPath: $0, isDirectory: true)
+                    return relativePath(entry, directory).map { directory.appendingPathComponent($0).path }
                 }
                 let identity = PackageIdentity.make(
                     providerID: id, name: entry.name, version: entry.version,

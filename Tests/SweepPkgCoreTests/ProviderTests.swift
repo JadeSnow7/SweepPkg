@@ -102,7 +102,7 @@ private struct Adapter: Sendable, CustomTestStringConvertible {
             arguments: ["list", "--local"], auxiliary: ["env", "gemdir"], normal: "gem-list.txt",
             partial: "gem-skipped.txt", skipped: 4, make: GemProvider.init,
             records: [
-                ("bundler", "4.1.0", "gems/bundler-4.1.0"), ("bundler", "4.2.0", "gems/bundler-4.2.0"),
+                ("bundler", "4.1.0", nil), ("bundler", "4.2.0", "gems/bundler-4.2.0"),
                 ("CFPropertyList", "3.0.8", "gems/CFPropertyList-3.0.8"),
                 ("nokogiri", "1.15.0", "gems/nokogiri-1.15.0"), ("nokogiri", "1.16.0", "gems/nokogiri-1.16.0"),
             ]
@@ -355,5 +355,31 @@ struct ProviderTests {
         let result = await provider.scan()
         guard case .failed = result.status else { Issue.record("Expected invalid pip document to fail"); return }
         #expect(!result.isComplete && result.packages.isEmpty)
+    }
+}
+
+extension ProviderTests {
+    @Test func defaultGemPathsUseInstalledEvidencePerVersion() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let fm = FileManager.default
+        try fm.createDirectory(at: root.appendingPathComponent("gems/lib-1"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root.appendingPathComponent("gems/lib-2"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("specifications/default"), withIntermediateDirectories: true)
+        for version in [2, 3] {
+            try Data().write(to: root.appendingPathComponent("specifications/default/lib-\(version).gemspec"))
+        }
+        let runner = Runner(output(Data("lib (1, default: 2, default: 3, default: 4)".utf8)), auxiliary: output(Data(root.path.utf8)))
+        let result = await GemProvider(runner: runner, toolFinder: { _ in URL(fileURLWithPath: "/bin/sh") }).scan()
+        #expect(result.packages.map(\.installPath) == ["gems/lib-1", "gems/lib-2", "specifications/default/lib-3.gemspec", nil].map {
+            $0.map { root.appendingPathComponent($0).path }
+        })
+        let unknown = try #require(result.packages.last)
+        let environment = try #require(result.environments.first?.rootPath)
+        let identity = PackageIdentity.make(providerID: "gem", name: "lib", version: "4",
+                                            normalizedPath: PathNormalizer(homeDir: NSHomeDirectory()).normalize(environment),
+                                            arch: HostInfo.current().arch)
+        #expect(unknown.instanceId == identity.canonicalKey)
+        #expect(BrokenPathChecker.check(results: [result]).issues.isEmpty)
     }
 }

@@ -38,7 +38,7 @@ final class SweepPkgCLITests: XCTestCase {
     func testPipedAndNoColorOutputForEveryTextCommand() throws {
         let cli = try fixture()
         let selection = ["--provider", "npm", "--provider", "pip", "--current-env-only"]
-        let commands = [["list"], ["search", "type"], ["deps"], ["duplicates"], ["doctor"], ["size"]]
+        let commands = [["list"], ["search", "type"], ["deps"], ["duplicates"], ["doctor"], ["size"], ["graph"]]
         try SnapshotStore.save(SnapshotDocument(scope: [], providers: []), to: cli.directory.appendingPathComponent("empty"))
         for command in commands.map({ $0 + selection }) + [["providers"], ["snapshot", "diff", "empty", "empty"]] {
             let piped = try cli.run(command)
@@ -55,7 +55,7 @@ final class SweepPkgCLITests: XCTestCase {
     func testStrictScanCommandsFinishOutputBeforeFailure() throws {
         let cli = try fixture()
         let flags = ["--current-env-only", "--strict", "--provider", "npm"]
-        for command in [["list"], ["search", "type"], ["deps"], ["duplicates"], ["doctor"], ["size"]] {
+        for command in [["list"], ["search", "type"], ["deps"], ["duplicates"], ["doctor"], ["size"], ["graph"]] {
             let success = try cli.run(command + flags + ["--json"]).jsonObject()
             XCTAssertEqual(success["kind"] as? String, command[0])
             let partial = try cli.run(command + flags + ["--provider", "pip", "--json"])
@@ -127,7 +127,7 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(version.status, 0)
         XCTAssertEqual(version.stdout, SweepPkgVersion.current + "\n")
         XCTAssertEqual(version.stderr, "")
-        let commands = ["providers", "list", "search", "snapshot", "deps", "duplicates", "doctor", "size", "completion"]
+        let commands = ["providers", "list", "search", "snapshot", "deps", "duplicates", "doctor", "size", "graph", "memory", "completion"]
         for command in [[]] + commands.map({ [$0] }) + [["snapshot", "save"], ["snapshot", "diff"]] {
             let result = try cli.run(command + ["--help"])
             XCTAssertEqual(result.status, 0)
@@ -690,5 +690,67 @@ final class SweepPkgCLITests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: cli.calls.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: cli.directory.appendingPathComponent("out").path))
+    }
+}
+
+extension SweepPkgCLITests {
+    func testGraphScanAndOfflineDiff() throws {
+        let cli = try fixture()
+        try cli.installNpmPackages(["editor": ["library": "1"], "library": [:]])
+        let flags = ["--provider", "npm", "--current-env-only"]
+        let doc = try cli.run(["graph", "--no-size", "--json"] + flags).jsonObject()
+        XCTAssertEqual(doc["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(doc["kind"] as? String, "graph")
+        XCTAssertEqual(doc["mode"] as? String, "live")
+        let nodes = try XCTUnwrap(doc["nodes"] as? [[String: Any]])
+        XCTAssertEqual(nodes.count, 2)
+        XCTAssertNil(nodes.first?["ownBytes"])
+        let edges = try XCTUnwrap(doc["edges"] as? [[String: Any]])
+        XCTAssertEqual(edges.compactMap { $0["kind"] as? String }, ["depends_on"])
+        let measured = try cli.run(["graph", "--json"] + flags).jsonObject()
+        let summary = try XCTUnwrap(measured["summary"] as? [String: Any])
+        XCTAssertGreaterThan(try XCTUnwrap(summary["totalBytes"] as? Int), 0)
+        XCTAssertEqual(try cli.run(["snapshot", "save", "before"] + flags).status, 0)
+        try cli.installNpmPackages(["editor": [:], "new": [:]])
+        XCTAssertEqual(try cli.run(["snapshot", "save", "after"] + flags).status, 0)
+        let calls = try Data(contentsOf: cli.calls)
+        let diff = try cli.run(["graph", "--diff", "before", "after", "--json"]).jsonObject()
+        XCTAssertEqual(diff["mode"] as? String, "diff")
+        let counts = try XCTUnwrap(diff["summary"] as? [String: Int])
+        XCTAssertEqual(counts["addedCount"], 1)
+        XCTAssertEqual(counts["removedCount"], 1)
+        XCTAssertTrue(try cli.run(["graph", "--diff", "before", "after", "--no-color"]).stdout.contains("1 added, 1 removed"))
+        XCTAssertEqual(try Data(contentsOf: cli.calls), calls)
+    }
+
+    func testGraphRejectsInvalidDiffArgumentsBeforeReading() throws {
+        let cli = try fixture()
+        for args in [["--diff"], ["--diff", "one"], ["--diff", "one", "two", "three"],
+                     ["--diff", "a", "b", "--provider", "npm"], ["--env-path", ".", "--diff", "a", "b"],
+                     ["--diff", "a", "b", "--env-path", ".", "--only-env-path"], ["--current-env-only", "--diff", "a", "b"]] {
+            let result = try cli.run(["graph"] + args)
+            XCTAssertEqual(result.status, 2, "\(args): \(result.stderr)")
+            XCTAssertTrue(result.stdout.isEmpty)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cli.calls.path))
+    }
+
+    func testMemoryOutputAndValidation() throws {
+        let cli = try fixture()
+        let document = try cli.run(["memory", "--top", "0", "--json"]).jsonObject()
+        XCTAssertEqual(document["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(document["kind"] as? String, "memory")
+        XCTAssertEqual((document["topProcesses"] as? [[String: Any]])?.count, 0)
+        let sample = try cli.run(["memory", "--top", "2", "--json"]).jsonObject()
+        let processes = try XCTUnwrap(sample["topProcesses"] as? [[String: Any]])
+        XCTAssertEqual(processes.count, 2)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(processes.first?["rssBytes"] as? Int), try XCTUnwrap(processes.last?["rssBytes"] as? Int))
+        let text = try cli.run(["memory", "--top", "2", "--no-color"])
+        XCTAssertEqual(text.status, 0, text.stderr)
+        for label in ["Pressure:", "Swap:", "Active:", "RSS"] { XCTAssertTrue(text.stdout.contains(label)) }
+        XCTAssertFalse(text.stdout.contains("\u{1B}["))
+        let invalid = try cli.run(["memory", "--top", "-1"])
+        XCTAssertEqual(invalid.status, 2)
+        XCTAssertTrue(invalid.stdout.isEmpty)
     }
 }

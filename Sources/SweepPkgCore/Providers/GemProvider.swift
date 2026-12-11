@@ -18,9 +18,19 @@ public struct GemProvider: PackageProvider {
     public func scan() async -> PackageScanResult {
         await command.scan(
             id: id, displayName: displayName, arguments: ["list", "--local"],
-            requiresZeroExit: true, rootArguments: ["env", "gemdir"], relativePath: { "gems/\($0)-\($1)" },
+            requiresZeroExit: true, rootArguments: ["env", "gemdir"], relativePath: Self.relativePath,
             parse: Self.parse
         )
+    }
+
+    private static func relativePath(_ entry: ParsedPackageList.Entry, in root: URL) -> String? {
+        let stem = "\(entry.name)-\(entry.version)"
+        let directory = "gems/\(stem)"
+        if !entry.isDefaultGem || FileManager.default.fileExists(atPath: root.appendingPathComponent(directory).path) {
+            return directory
+        }
+        let spec = "specifications/default/\(stem).gemspec"
+        return FileManager.default.fileExists(atPath: root.appendingPathComponent(spec).path) ? spec : nil
     }
 
     private static func parse(_ result: CommandResult) -> ParsedPackageList? {
@@ -39,12 +49,13 @@ public struct GemProvider: PackageProvider {
             }
             for item in versions.components(separatedBy: ",") {
                 var value = item.trimmingCharacters(in: .whitespaces)[...]
-                if value.hasPrefix("default:") { value = value.dropFirst("default:".count) }
+                let isDefault = value.hasPrefix("default:")
+                if isDefault { value = value.dropFirst("default:".count) }
                 guard let version = value.split(maxSplits: 1, whereSeparator: \.isWhitespace).first else {
                     list.skipped += 1
                     continue
                 }
-                list.entries.append(.init(name: String(fields[0]), version: String(version)))
+                list.entries.append(.init(name: String(fields[0]), version: String(version), isDefaultGem: isDefault))
             }
         }
     }

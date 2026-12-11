@@ -55,13 +55,13 @@ private func isComponent(_ name: String) -> Bool {
     !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.utf8.contains(0)
 }
 
-private func canonicalPath(_ path: String) -> String? {
+func canonicalPath(_ path: String) -> String? {
     guard !path.utf8.contains(0), let resolved = realpath(path, nil) else { return nil }
     defer { free(resolved) }
     return String(cString: resolved)
 }
 
-private func containsPath(_ root: String, _ path: String) -> Bool {
+func containsPath(_ root: String, _ path: String) -> Bool {
     path.utf8.elementsEqual(root.utf8) || path.utf8.starts(with: (root == "/" ? "/" : root + "/").utf8)
 }
 
@@ -318,6 +318,7 @@ public struct PackageSizeRecord: Encodable, Equatable, Sendable {
 }
 
 public struct DiskUsageReport: Sendable {
+    let clusterBytes: [String: Int64]
     public let summary: SizeSummary
     public let warnings: [String]
     public let byProvider: [ProviderSizeRecord]
@@ -348,23 +349,30 @@ public enum DiskUsageAnalyzer {
             return measured
         }
 
+        var clusterBytes = [String: Int64]()
         var global = Files()
         var records = [PackageSizeRecord]()
         var measured = 0
         let providers = results.map { result in
             var files = Files()
-            for package in result.packages {
-                if let footprint = footprints[package.analysisKey] {
-                    files.merge(footprint.files) { first, _ in first }
-                    measured += 1
+            for (environment, packages) in Dictionary(grouping: result.packages, by: \.environmentId) {
+                var cluster = Files()
+                for package in packages {
+                    if let footprint = footprints[package.analysisKey] {
+                        cluster.merge(footprint.files) { first, _ in first }
+                        measured += 1
+                    }
+                    records.append(PackageSizeRecord(package, footprints: footprints, graph: graph))
                 }
-                records.append(PackageSizeRecord(package, footprints: footprints, graph: graph))
+                clusterBytes[GraphCluster.id(result.providerID, environment)] = cluster.values.reduce(0, +)
+                files.merge(cluster) { first, _ in first }
             }
             global.merge(files) { first, _ in first }
             return ProviderSizeRecord(provider: result.providerID, displayName: result.displayName,
                                       packageCount: result.packages.count, totalBytes: files.values.reduce(0, +))
         }
         return DiskUsageReport(
+            clusterBytes: clusterBytes,
             summary: SizeSummary(totalBytes: global.values.reduce(0, +), measuredPackages: measured,
                                  unknownPackages: records.count - measured),
             warnings: warnings, byProvider: providers, packages: records.sorted { $0.precedes($1, by: .own) }

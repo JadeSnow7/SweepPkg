@@ -134,16 +134,6 @@ enum TextFormatter {
 
     static func size(_ document: SizeDocument, style: TerminalStyle = TerminalStyle(enabled: false)) -> String {
         if let query = document.query, document.packages.isEmpty { return "No matching package found for '\(query)'." }
-        func bytes(_ count: Int64?) -> String {
-            guard let count else { return "-" }
-            guard count >= 1000 else { return "\(count) B" }
-            var value = Double(count)
-            for unit in ["KB", "MB", "GB", "TB", "PB", "EB"] {
-                value /= 1000
-                if value < 1000 { return String(format: "%.1f %@", value, unit) }
-            }
-            preconditionFailure("Int64 byte count exceeds exabyte range")
-        }
         let providers = table([["PROVIDER", "PACKAGES", "SIZE"].map(style.bold)] + document.byProvider.map {
             [$0.provider, String($0.packageCount), bytes($0.totalBytes)]
         }, rightAlignedColumns: [1, 2])
@@ -154,6 +144,17 @@ enum TextFormatter {
             }, rightAlignedColumns: [4, 5, 6, 7])
         let total = style.bold("Total (deduplicated): \(bytes(document.summary.totalBytes))")
         return "\(providers)\n\n\(packages)\n\n\(total)"
+    }
+
+    private static func bytes(_ count: Int64?) -> String {
+        guard let count else { return "-" }
+        guard count >= 1000 else { return "\(count) B" }
+        var value = Double(count)
+        for unit in ["KB", "MB", "GB", "TB", "PB", "EB"] {
+            value /= 1000
+            if value < 1000 { return String(format: "%.1f %@", value, unit) }
+        }
+        preconditionFailure("Int64 byte count exceeds exabyte range")
     }
 
     private static func table(_ rows: [[String]], rightAlignedColumns: Set<Int> = []) -> String {
@@ -172,5 +173,58 @@ enum TextFormatter {
                 return rightAligned ? padding + cell : cell + padding
             }.joined(separator: "  ")
         }.joined(separator: "\n")
+    }
+}
+
+extension TextFormatter {
+    static func graph(_ document: GraphDocument, style: TerminalStyle) -> String {
+        let summary = document.summary
+        var lines = [style.bold(document.mode == "diff" ? "Dependency graph changes" : "Dependency graph"),
+                     "\(summary.nodeCount) nodes, \(summary.edgeCount) edges, \(summary.clusterCount) clusters"]
+        if let added = summary.addedCount, let removed = summary.removedCount, let updated = summary.updatedCount {
+            lines.append("\(added) added, \(removed) removed, \(updated) updated")
+        } else {
+            lines.append("\(summary.orphanCount) orphans, \(summary.duplicateGroupCount) duplicate groups, \(summary.clusterLinkCount) runtime links")
+        }
+        if let total = summary.totalBytes { lines.append("Total (deduplicated): \(bytes(total))") }
+        if !document.clusters.isEmpty {
+            lines += ["", table([["CLUSTER", "NODES"].map(style.bold)] + document.clusters.map { [$0.displayName, String($0.nodeCount)] },
+                                 rightAlignedColumns: [1])]
+        }
+        if document.mode == "live" {
+            let hubs = document.nodes.filter { $0.inDegree > 0 }.sorted {
+                $0.inDegree == $1.inDegree ? $0.id < $1.id : $0.inDegree > $1.inDegree
+            }.prefix(5)
+            if !hubs.isEmpty { lines.append("Most depended on: " + hubs.map { "\($0.name) (\($0.inDegree))" }.joined(separator: ", ")) }
+            let orphans = document.nodes.filter(\.isOrphan).prefix(5)
+            if !orphans.isEmpty { lines.append("Orphans: " + orphans.map(\.name).joined(separator: ", ")) }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func memory(_ document: MemoryDocument, style: TerminalStyle) -> String {
+        let summary = document.summary
+        let filled = Int(summary.usedPercent / 5)
+        let bar = String(repeating: "█", count: filled) + String(repeating: "░", count: 20 - filled)
+        let badge: String
+        switch summary.pressure {
+        case .normal: badge = style.green("normal")
+        case .warning: badge = style.yellow("warning")
+        case .critical: badge = style.red("critical")
+        }
+        var lines = [style.bold("Memory · " + document.platform),
+                     "\(bar) \(String(format: "%.1f%%", summary.usedPercent))  \(bytes(summary.usedBytes)) / \(bytes(summary.totalBytes))",
+                     "Available: \(bytes(summary.availableBytes))  Pressure: \(badge)",
+                     "Swap: \(bytes(summary.swapUsedBytes)) used / \(bytes(summary.swapTotalBytes)) total"]
+        let b = document.breakdown
+        let values = [("Active", b.activeBytes), ("Wired", b.wiredBytes), ("Compressed", b.compressedBytes),
+                      ("Inactive", b.inactiveBytes), ("Free", b.freeBytes), ("Cached", b.cachedBytes)]
+        lines += ["", values.compactMap { label, value in value.map { "\(label): \(bytes($0))" } }.joined(separator: "  ")]
+        if !document.topProcesses.isEmpty {
+            lines += ["", table([["PID", "PROCESS", "RSS", "% RAM"].map(style.bold)] + document.topProcesses.map {
+                [String($0.pid), $0.name, bytes($0.rssBytes), String(format: "%.1f", $0.sharePercent)]
+            }, rightAlignedColumns: [0, 2, 3])]
+        }
+        return lines.joined(separator: "\n")
     }
 }

@@ -18,7 +18,7 @@ public struct HomebrewFormulaProvider: PackageProvider {
     public func scan() async -> PackageScanResult {
         await command.scan(
             id: id, displayName: displayName, arguments: ["list", "--formula", "--versions"],
-            requiresZeroExit: true, rootArguments: ["--prefix"], relativePath: { "Cellar/\($0)/\($1)" },
+            requiresZeroExit: true, rootArguments: ["--prefix"], relativePath: { entry, _ in "Cellar/\(entry.name)/\(entry.version)" },
             parse: parseHomebrew
         )
     }
@@ -42,7 +42,7 @@ public struct HomebrewCaskProvider: PackageProvider {
     public func scan() async -> PackageScanResult {
         await command.scan(
             id: id, displayName: displayName, arguments: ["list", "--cask", "--versions"],
-            requiresZeroExit: true, rootArguments: ["--prefix"], relativePath: { "Caskroom/\($0)/\($1)" },
+            requiresZeroExit: true, rootArguments: ["--prefix"], relativePath: { entry, _ in "Caskroom/\(entry.name)/\(entry.version)" },
             parse: parseHomebrew
         )
     }
