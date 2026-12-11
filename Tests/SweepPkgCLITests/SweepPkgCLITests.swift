@@ -127,7 +127,7 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(version.status, 0)
         XCTAssertEqual(version.stdout, SweepPkgVersion.current + "\n")
         XCTAssertEqual(version.stderr, "")
-        let commands = ["providers", "list", "search", "snapshot", "deps", "duplicates", "doctor", "size", "graph", "memory", "completion"]
+        let commands = ["providers", "list", "search", "snapshot", "deps", "duplicates", "doctor", "size", "graph", "memory", "worktrees", "completion"]
         for command in [[]] + commands.map({ [$0] }) + [["snapshot", "save"], ["snapshot", "diff"]] {
             let result = try cli.run(command + ["--help"])
             XCTAssertEqual(result.status, 0)
@@ -733,6 +733,41 @@ extension SweepPkgCLITests {
             XCTAssertTrue(result.stdout.isEmpty)
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: cli.calls.path))
+    }
+
+    func testWorktreesOutputAndValidation() throws {
+        let cli = try fixture()
+        let root = cli.directory.appendingPathComponent("repo")
+        let git = try XCTUnwrap(ToolLocator.find("git"))
+        let process = Process()
+        process.executableURL = git
+        process.arguments = ["init", "-q", "-b", "main", root.path]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        let args = ["worktrees", "--root", root.path, "--root", cli.directory.path, "--no-ai-roots", "--max-depth", "0"]
+        let doc = try cli.run(args + ["--json"]).jsonObject()
+        XCTAssertEqual(doc["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(doc["kind"] as? String, "worktrees")
+        XCTAssertEqual(doc["staleDaysThreshold"] as? Int, 14)
+        XCTAssertEqual((doc["scannedRoots"] as? [String])?.count, 2)
+        let entries = try XCTUnwrap(doc["worktrees"] as? [[String: Any]])
+        XCTAssertEqual(entries.count, 1)
+        let main = try XCTUnwrap(entries.first)
+        XCTAssertEqual(main["safety"] as? String, "protected")
+        XCTAssertEqual(main["id"] as? String, main["path"] as? String)
+        XCTAssertNil(main["suggestedCommand"])
+        XCTAssertNil(main["symlinkTarget"])
+        let text = try cli.run(args + ["--no-color"])
+        XCTAssertEqual(text.status, 0)
+        XCTAssertTrue(text.stdout.contains("Git worktrees"))
+        XCTAssertTrue(text.stdout.contains("Main repository worktree"))
+        XCTAssertFalse(text.stdout.contains("\u{1b}["))
+        for option in ["--max-depth", "--stale-days"] {
+            let invalid = try cli.run(["worktrees", option, "-1"])
+            XCTAssertEqual(invalid.status, 2)
+            XCTAssertTrue(invalid.stderr.contains(option + " must be zero or greater"))
+        }
     }
 
     func testMemoryOutputAndValidation() throws {

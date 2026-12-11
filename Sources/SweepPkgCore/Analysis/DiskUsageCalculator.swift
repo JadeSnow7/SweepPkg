@@ -5,64 +5,10 @@ import Glibc
 import Darwin
 #endif
 
-struct FileIdentity: Hashable, Sendable {
-    let dev: UInt64
-    let ino: UInt64
-}
-
 private typealias Files = [FileIdentity: Int64]
-
-private struct Footprint: Sendable {
-    var files = Files()
-    var estimated = false
-
-    mutating func add(_ info: stat) {
-        let id = FileIdentity(dev: UInt64(truncatingIfNeeded: info.st_dev), ino: UInt64(truncatingIfNeeded: info.st_ino))
-        files[id] = Int64(info.st_blocks) * 512
-    }
-
-    mutating func walk(_ root: String) {
-        // POSIX follows a final symlink when its path has a trailing slash, even in lstat.
-        var start = root[...]
-        while start.count > 1 && start.last == "/" { start.removeLast() }
-        var pending = [String(start)]
-        while let path = pending.popLast() {
-            guard let info = fileInfo(path) else { continue }
-            add(info)
-            guard info.st_mode & S_IFMT == S_IFDIR else { continue }
-            guard let directory = opendir(path) else {
-                estimated = true
-                continue
-            }
-            defer { closedir(directory) }
-            while let entry = readdir(directory) {
-                let name = withUnsafePointer(to: &entry.pointee.d_name) {
-                    String(cString: UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self))
-                }
-                if name != ".", name != ".." { pending.append(path + "/" + name) }
-            }
-        }
-    }
-}
-
-private func fileInfo(_ path: String) -> stat? {
-    var info = stat()
-    guard !path.utf8.contains(0), lstat(path, &info) == 0 else { return nil }
-    return info
-}
 
 private func isComponent(_ name: String) -> Bool {
     !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.utf8.contains(0)
-}
-
-func canonicalPath(_ path: String) -> String? {
-    guard !path.utf8.contains(0), let resolved = realpath(path, nil) else { return nil }
-    defer { free(resolved) }
-    return String(cString: resolved)
-}
-
-func containsPath(_ root: String, _ path: String) -> Bool {
-    path.utf8.elementsEqual(root.utf8) || path.utf8.starts(with: (root == "/" ? "/" : root + "/").utf8)
 }
 
 private struct Distribution: Hashable {
@@ -100,8 +46,8 @@ private struct PipSite: Sendable {
         }
     }
 
-    func measure(_ package: Package, root: String?) -> Footprint? {
-        var footprint = Footprint()
+    func measure(_ package: Package, root: String?) -> DiskFootprint? {
+        var footprint = DiskFootprint()
         let key = Distribution(package.name, package.version)
         let matches = directories[key] ?? []
         guard matches.count <= 1 else { return nil }
@@ -210,20 +156,20 @@ private struct DiskUsageCalculator: Sendable {
         }
     }
 
-    func measure(_ package: Package, root: String?) -> Footprint? {
+    func measure(_ package: Package, root: String?) -> DiskFootprint? {
         switch package.providerID {
         case "pip":
             return package.installPath.flatMap { pipSites[$0]?.measure(package, root: root) }
         case "cargo":
             guard let root, let bins = cargoBins[root]?["\(package.name) \(package.version)"] else { return nil }
-            var footprint = Footprint()
+            var footprint = DiskFootprint()
             for bin in bins {
                 if let info = fileInfo(root + "/bin/" + bin) { footprint.add(info) }
             }
             return footprint
         case "homebrew_formula", "homebrew_cask", "npm", "gem", "uv_tool":
             guard let path = package.installPath else { return nil }
-            var footprint = Footprint()
+            var footprint = DiskFootprint()
             footprint.walk(path)
             return footprint.files.isEmpty ? nil : footprint
         default:
@@ -272,7 +218,7 @@ public struct PackageSizeRecord: Encodable, Equatable, Sendable {
     public let estimated: Bool
     public let sizeUnavailable: Bool?
 
-    fileprivate init(_ package: Package, footprints: [String: Footprint], graph: DependencyGraph) {
+    fileprivate init(_ package: Package, footprints: [String: DiskFootprint], graph: DependencyGraph) {
         provider = package.providerID
         environment = package.environmentId
         environmentLabel = package.environmentLabel
@@ -334,8 +280,8 @@ public enum DiskUsageAnalyzer {
             let roots = Dictionary(uniqueKeysWithValues: result.environments.map { ($0.id, $0) })
             return result.packages.map { package in (package, package.environmentId.flatMap { roots[$0]?.rootPath }) }
         }
-        let footprints = await withTaskGroup(of: (String, Footprint?).self) { group in
-            var measured = [String: Footprint]()
+        let footprints = await withTaskGroup(of: (String, DiskFootprint?).self) { group in
+            var measured = [String: DiskFootprint]()
             var jobs = jobs.makeIterator()
             func submitNext() {
                 guard let (package, root) = jobs.next() else { return }

@@ -228,3 +228,27 @@ extension TextFormatter {
         return lines.joined(separator: "\n")
     }
 }
+
+extension TextFormatter {
+    static func worktrees(_ document: WorktreesDocument, style: TerminalStyle) -> String {
+        let summary = document.summary
+        var lines = [style.bold("Git worktrees"),
+                     "\(summary.repositoryCount) repositories · \(summary.worktreeCount) worktrees · \(bytes(summary.totalWorktreeBytes))",
+                     "\(summary.safeCount) safe (\(bytes(summary.safeBytes))) · \(summary.cautionCount) caution · \(summary.protectedCount) protected"]
+        for repo in document.repositories {
+            lines.append("\n\(style.bold(repo.path)) · Git directory \(bytes(repo.gitDirBytes))")
+            if repo.appleDoublePackFiles > 0 { lines.append("  AppleDouble pack files: \(repo.appleDoublePackFiles)") }
+        }
+        for tree in document.worktrees {
+            let grade = switch tree.safety {
+            case .safe: style.green("safe")
+            case .caution: style.yellow("caution")
+            case .protected: style.dim("protected")
+            }
+            lines.append("\n\(grade)  \(tree.path)  \(bytes(tree.sizeBytes))")
+            lines.append("  " + tree.reasons.joined(separator: " · "))
+            if let command = tree.suggestedCommand { lines.append("  " + command) }
+        }
+        return lines.joined(separator: "\n")
+    }
+}
