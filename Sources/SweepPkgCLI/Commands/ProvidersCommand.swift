@@ -2,7 +2,15 @@ import ArgumentParser
 import SweepPkgCore
 
 struct ProvidersCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "providers", abstract: "Show supported package managers.")
+    static let configuration = CommandConfiguration(
+        commandName: "providers",
+        abstract: "Show supported package managers and their availability.",
+        discussion: """
+            Look up each tool on PATH without scanning its packages.
+
+              sweep-pkg providers --json
+            """
+    )
 
     @OptionGroup var display: DisplayOptions
 

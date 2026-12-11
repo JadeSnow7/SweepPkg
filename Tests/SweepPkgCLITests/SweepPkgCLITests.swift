@@ -127,13 +127,45 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(version.status, 0)
         XCTAssertEqual(version.stdout, SweepPkgVersion.current + "\n")
         XCTAssertEqual(version.stderr, "")
-        for command in [[], ["providers"], ["list"], ["search"], ["snapshot"], ["snapshot", "save"], ["snapshot", "diff"]] {
+        let commands = ["providers", "list", "search", "snapshot", "deps", "duplicates", "doctor", "size", "completion"]
+        for command in [[]] + commands.map({ [$0] }) + [["snapshot", "save"], ["snapshot", "diff"]] {
             let result = try cli.run(command + ["--help"])
             XCTAssertEqual(result.status, 0)
             XCTAssertTrue(result.stdout.contains("USAGE: sweep-pkg"))
+            if command.isEmpty {
+                for name in commands {
+                    XCTAssertTrue(result.stdout.contains("\n  \(name) "), "Missing subcommand \(name) in help")
+                }
+            }
             XCTAssertEqual(result.stderr, "")
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: cli.calls.path))
+    }
+
+    func testShellCompletionScripts() throws {
+        let cli = try fixture()
+        for (shell, registration) in [
+            ("zsh", "#compdef sweep-pkg"),
+            ("bash", "complete -o filenames -F _sweep-pkg sweep-pkg"),
+            ("fish", "complete -c 'sweep-pkg'"),
+        ] {
+            let result = try cli.run(["completion", shell])
+            XCTAssertEqual(result.status, 0, result.stderr)
+            XCTAssertEqual(result.stderr, "")
+            XCTAssertTrue(result.stdout.contains(registration), shell)
+            XCTAssertFalse(result.stdout.contains("\u{1B}"), shell)
+            for id in ids { XCTAssertTrue(result.stdout.contains(id), "Missing \(id) in \(shell) script") }
+        }
+    }
+
+    func testUnsupportedCompletionShell() throws {
+        let cli = try fixture()
+        let result = try cli.run(["completion", "powershell"])
+        XCTAssertEqual(result.status, 2)
+        XCTAssertEqual(result.stdout, "")
+        for value in ["powershell", "zsh", "bash", "fish"] {
+            XCTAssertTrue(result.stderr.contains(value), result.stderr)
+        }
     }
 
     func testProvidersOnlyLocateTools() throws {

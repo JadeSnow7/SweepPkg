@@ -10,12 +10,15 @@ struct StrictScanFailure: LocalizedError {
 }
 
 struct ProviderOptions: ParsableArguments {
-    @Option(help: ArgumentHelp("Scan this provider. Repeat to select several.", valueName: "id"))
+    @Option(
+        help: ArgumentHelp("Scan this provider. Repeat to select several.", valueName: "id"),
+        completion: .list(["homebrew_formula", "homebrew_cask", "npm", "pip", "gem", "cargo", "uv_tool"])
+    )
     var provider: [String] = []
 
     @Option(name: .customLong("env-path"), help: ArgumentHelp(
         "Pass a virtual environment directory, project directory containing .venv/venv, or executable path. Repeat to add several.", valueName: "path"
-    ))
+    ), completion: .file())
     var envPath: [String] = []
 
     @Flag(name: .customLong("current-env-only"), help: "Scan only the active environment on PATH.")

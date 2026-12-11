@@ -3,11 +3,19 @@ import Foundation
 import SweepPkgCore
 
 struct DoctorCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "doctor", abstract: "Check package and environment paths.")
+    static let configuration = CommandConfiguration(
+        commandName: "doctor",
+        abstract: "Find missing paths and broken symbolic links.",
+        discussion: """
+            Scan live installations, or check the paths recorded in a saved snapshot against this machine.
+
+              sweep-pkg doctor --snapshot before.json
+            """
+    )
 
     @Option(name: .customLong("snapshot"), help: ArgumentHelp(
         "Check paths recorded in an existing snapshot file instead of live scanning.", valueName: "file"
-    )) var snapshot: String?
+    ), completion: .file(extensions: ["json"])) var snapshot: String?
     @OptionGroup var selection: ProviderOptions
     @OptionGroup var display: DisplayOptions
 

@@ -2,7 +2,15 @@ import ArgumentParser
 import SweepPkgCore
 
 struct ListCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "list", abstract: "List installed packages.")
+    static let configuration = CommandConfiguration(
+        commandName: "list",
+        abstract: "List installed packages by provider and environment.",
+        discussion: """
+            Select a provider to see each installed version and its environment.
+
+              sweep-pkg list --provider pip
+            """
+    )
 
     @OptionGroup var selection: ProviderOptions
     @OptionGroup var display: DisplayOptions

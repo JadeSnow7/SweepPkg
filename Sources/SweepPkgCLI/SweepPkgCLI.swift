@@ -7,15 +7,21 @@ struct SweepPkgCLI: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "sweep-pkg",
         abstract: "Inspect installed packages and compare package snapshots.",
+        discussion: """
+            Start with providers to see which package managers are available, then list packages for one of them.
+
+              sweep-pkg providers
+              sweep-pkg list --provider npm
+            """,
         version: SweepPkgVersion.current,
         subcommands: [
             ProvidersCommand.self, ListCommand.self, SearchCommand.self, SnapshotCommand.self,
-            DepsCommand.self, DuplicatesCommand.self, DoctorCommand.self, SizeCommand.self,
+            DepsCommand.self, DuplicatesCommand.self, DoctorCommand.self, SizeCommand.self, CompletionCommand.self,
         ]
     )
 
     func run() async throws {
-        throw ValidationError("Missing subcommand. Choose providers, list, search, snapshot, deps, duplicates, doctor, or size. "
+        throw ValidationError("Missing subcommand. Choose providers, list, search, snapshot, deps, duplicates, doctor, size, or completion. "
             + "Run 'sweep-pkg --help' for usage.")
     }
 

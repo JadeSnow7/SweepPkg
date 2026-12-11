@@ -3,9 +3,17 @@ import Foundation
 import SweepPkgCore
 
 struct SaveCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "save", abstract: "Write a package snapshot to a file.")
+    static let configuration = CommandConfiguration(
+        commandName: "save",
+        abstract: "Save installed packages to a JSON snapshot.",
+        discussion: """
+            Include dependency metadata by default. Saving to an existing file replaces it.
 
-    @Argument(help: "Destination snapshot file.") var file: String
+              sweep-pkg snapshot save before.json --provider npm
+            """
+    )
+
+    @Argument(help: "Destination snapshot file.", completion: .file(extensions: ["json"])) var file: String
     @OptionGroup var selection: ProviderOptions
 
     @Flag(name: .customLong("no-deps"), help: "Skip collecting lightweight dependency metadata.")

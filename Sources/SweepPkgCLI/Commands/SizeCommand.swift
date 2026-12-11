@@ -2,7 +2,15 @@ import ArgumentParser
 import SweepPkgCore
 
 struct SizeCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "size", abstract: "Measure disk usage and dependency sizes.")
+    static let configuration = CommandConfiguration(
+        commandName: "size",
+        abstract: "Measure installed packages and their dependencies.",
+        discussion: """
+            Limit the ranking with --top. The summary still counts space across the full scan.
+
+              sweep-pkg size --top 10
+            """
+    )
 
     @Option(help: ArgumentHelp("Show only the top N largest packages.", valueName: "n")) var top: Int?
     @OptionGroup var selection: ProviderOptions

@@ -2,7 +2,15 @@ import ArgumentParser
 import SweepPkgCore
 
 struct DepsCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "deps", abstract: "Inspect dependencies and removal impact.")
+    static let configuration = CommandConfiguration(
+        commandName: "deps",
+        abstract: "Inspect package dependencies and removal impact.",
+        discussion: """
+            Supply a name to see what depends on it. Omit the name to list packages with no dependents.
+
+              sweep-pkg deps openssl@3 --provider homebrew_formula
+            """
+    )
 
     @Argument(help: "Optional package name to inspect dependencies and removal impact.") var package: String?
     @Flag(help: "List top-level packages with no dependents.") var leaves = false
