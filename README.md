@@ -2,7 +2,7 @@
 
 SweepPkg 是面向开发者和 AI Agent 的只读命令行工具，用于盘点已安装的软件包、比较环境变化和分析磁盘占用。
 
-## 安装 v0.1.0
+## 安装 v0.1.1
 
 通过 Homebrew Tap（第三方软件源）安装预编译版本，支持 macOS arm64 和 Linux x86_64，并自动安装 zsh、bash、fish 补全脚本。
 
@@ -31,26 +31,28 @@ sweep-pkg search openssl
 扫描默认发现多个 Python 和 Node.js 环境。可以显式加入项目虚拟环境，也可以只扫描当前 `PATH` 对应的环境。
 
 ```sh
-sweep-pkg list --provider pip --env-path "$HOME/projects/my-project/.venv" --json
+sweep-pkg list --provider pip --env-path "$HOME/projects/my-project/.venv" --only-env-path --json
+sweep-pkg list --summary --json
 sweep-pkg list --provider npm --current-env-only
 ```
 
 在软件包变更前后各保存一份快照，再比较差异。
 
 ```sh
-sweep-pkg snapshot save before.json
+sweep-pkg snapshot save before.json --json
 # 软件包变更后运行以下命令
-sweep-pkg snapshot save after.json
+sweep-pkg snapshot save after.json --json
 sweep-pkg snapshot diff before.json after.json --json
 ```
 
 查看依赖与删除影响、重复安装、失效路径和占用最高的软件包。
 
 ```sh
-sweep-pkg deps openssl@3 --provider homebrew_formula
+sweep-pkg deps openssl@4 --provider homebrew_formula
 sweep-pkg duplicates
 sweep-pkg doctor --snapshot after.json
-sweep-pkg size --top 10
+sweep-pkg size openjdk@17 --provider homebrew_formula --json
+sweep-pkg size --sort own --top 10
 ```
 
 依赖分析支持 Homebrew Formula、pip、npm 和 RubyGems，在同一包管理器的同一环境内解析依赖。删除影响基于已采集的依赖信息。
@@ -60,14 +62,14 @@ sweep-pkg size --top 10
 | 命令 | 作用 |
 | --- | --- |
 | `sweep-pkg providers` | 查看支持的包管理器及其可用状态 |
-| `sweep-pkg list` | 列出已安装的软件包及其环境 |
+| `sweep-pkg list` | 列出已安装的软件包及其环境；支持 `--summary` 仅输出包数量摘要 |
 | `sweep-pkg search <关键词>` | 按包名查找软件包 |
-| `sweep-pkg snapshot save <文件>` | 保存 v2 JSON 快照，默认包含轻量依赖信息 |
+| `sweep-pkg snapshot save <文件>` | 保存 v2 JSON 快照（默认含轻量依赖），支持 `--json` 输出保存摘要 |
 | `sweep-pkg snapshot diff <旧快照> <新快照>` | 比较包、版本和可比较的依赖变化，兼容 v1 与 v2 快照 |
 | `sweep-pkg deps [包名]` | 查看直接依赖、传递依赖与删除影响。省略包名或使用 `--leaves` 可列出无人依赖的包 |
 | `sweep-pkg duplicates` | 查找跨环境、跨包管理器或同一环境内多版本的重复安装 |
 | `sweep-pkg doctor` | 检查失效的安装路径、工具路径和符号链接 |
-| `sweep-pkg size` | 统计包自身、独占与共享依赖空间，全局总计对硬链接去重 |
+| `sweep-pkg size [包名]` | 统计包自身、独占与共享依赖空间，支持单包查询与 `--sort`，全局对硬链接去重 |
 | `sweep-pkg completion <Shell>` | 生成 zsh、bash 或 fish 的自动补全脚本 |
 | `sweep-pkg --version` | 显示版本 |
 | `sweep-pkg --help` 或 `sweep-pkg <命令> --help` | 查看帮助 |
@@ -78,18 +80,25 @@ sweep-pkg size --top 10
 
 | 选项 | 作用 |
 | --- | --- |
-| `--json` | 将 v2 JSON 结果写到标准输出，供脚本和 AI Agent 读取。每个安装实例都有稳定的 `instanceId`。适用于提供结果数据的命令，`snapshot save` 始终写 JSON 文件 |
+| `--json` | 将 v2 JSON 结果写到标准输出，供脚本和 AI Agent 读取。每个安装实例都有稳定的 `instanceId`。`snapshot save --json` 在写完快照后向标准输出打印保存摘要 |
 | `--provider <id>` | 限定扫描的包管理器，可重复使用 |
 | `--env-path <路径>` | 加入环境目录、含 `.venv` 或 `venv` 的项目目录或解释器路径，可重复使用 |
+| `--only-env-path` | 仅扫描通过 `--env-path` 显式指定的 Python/Node 环境，跳过宿主机其他环境自动发现 |
 | `--current-env-only` | 只扫描当前 `PATH` 对应的默认环境 |
+| `--summary` | 运行 `list` 时仅输出各适配器与环境的包数量摘要 |
 | `--no-color` | 禁用终端颜色。通过管道或重定向输出时也会自动去色 |
 | `--strict` | 所选适配器或环境扫描失败或不完整时，照常输出结果并返回退出码 1 |
 | `--no-deps` | 保存快照时跳过依赖信息采集 |
 | `--leaves` | 运行 `deps` 时列出无人依赖的包 |
-| `--snapshot <文件>` | 让 `doctor` 检查快照中记录的路径。发现问题时可读取 JSON 的 `summary.issueCount` |
-| `--top <N>` | 让 `size` 仅显示占用最高的前 N 个包，汇总覆盖全量扫描结果 |
+| `--snapshot <文件>` | 让 `doctor` 检查快照中记录的路径。发现问题时退出码仍为 0，自动化可读取 JSON 的 `summary.issueCount` |
+| `--top <N>` | 让 `size` 仅显示按 `--sort` 排序后占用最高的前 N 个包，汇总覆盖全量扫描结果 |
+| `--sort <指标>` | 让 `size` 按 `own`（默认）、`exclusive` 或 `closure` 排序 |
 
 `--provider` 支持 `homebrew_formula`、`homebrew_cask`、`npm`、`pip`、`gem`、`cargo` 和 `uv_tool`。
+
+## AI Agent 技能文件（Skill）
+
+仓库内置了官方 Agent Skill [skills/sweep-pkg/SKILL.md](skills/sweep-pkg/SKILL.md)，包含规范适配器 ID、环境隔离、紧凑 JSON 查询与快照审计闭环，可直接交给 Antigravity、Codex、Claude Code 或 Atomium 使用，省去重复探索 `--help` 的上下文开销。
 
 ## 手动配置 Shell 补全
 
