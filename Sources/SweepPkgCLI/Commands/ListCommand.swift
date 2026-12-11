@@ -5,14 +5,16 @@ struct ListCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "list", abstract: "List installed packages.")
 
     @OptionGroup var selection: ProviderOptions
-    @Flag(help: "Output JSON.") var json = false
+    @OptionGroup var display: DisplayOptions
 
     func run() async throws {
-        let providers = try await selection.scan()
-        if json {
+        let results = try await selection.scanResults()
+        let providers = results.map { ProviderScanRecord($0) }
+        if display.json {
             try CLIOutput.json(ListDocument(providers: providers))
         } else {
-            try CLIOutput.packages(providers)
+            try CLIOutput.packages(providers, display: display)
         }
+        try selection.enforceStrictIfNeeded(results)
     }
 }

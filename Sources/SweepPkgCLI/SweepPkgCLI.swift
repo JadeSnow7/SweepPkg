@@ -15,7 +15,8 @@ struct SweepPkgCLI: AsyncParsableCommand {
     )
 
     func run() async throws {
-        throw ValidationError("Missing subcommand. Choose providers, list, search, snapshot, deps, duplicates, doctor, or size.")
+        throw ValidationError("Missing subcommand. Choose providers, list, search, snapshot, deps, duplicates, doctor, or size. "
+            + "Run 'sweep-pkg --help' for usage.")
     }
 
     static func main() async {
@@ -26,6 +27,23 @@ struct SweepPkgCLI: AsyncParsableCommand {
             } else {
                 try command.run()
             }
+        } catch let error as SnapshotError {
+            let hint: String
+            switch error {
+            case .cannotRead:
+                hint = "Verify the path or create a snapshot with 'sweep-pkg snapshot save <file>'."
+            case .cannotWrite:
+                hint = "Verify that the parent directory exists and is writable."
+            case .invalidDocument, .unexpectedKind:
+                hint = "Pass a snapshot JSON file created by 'sweep-pkg snapshot save'."
+            case .unsupportedSchemaVersion:
+                hint = "Upgrade sweep-pkg to read newer snapshots, for example with 'brew upgrade sweep-pkg'."
+            }
+            CLIOutput.error("\(error.localizedDescription)\n\(hint)")
+            Foundation.exit(1)
+        } catch let error as StrictScanFailure {
+            CLIOutput.error(error.localizedDescription)
+            Foundation.exit(1)
         } catch {
             let code = exitCode(for: error)
             if code == .success {

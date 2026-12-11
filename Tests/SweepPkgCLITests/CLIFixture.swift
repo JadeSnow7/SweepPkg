@@ -74,22 +74,20 @@ final class CLIFixture {
         process.currentDirectoryURL = directory
         process.environment = ["PATH": directory.path, "SWEEP_TEST_CALLS": calls.path]
 
-        // Capture to files so filling either stream cannot block the child.
-        let stdout = directory.appendingPathComponent("stdout")
+        // Drain stdout while the child runs. A separate stderr file cannot fill a second pipe.
+        let stdout = Pipe()
         let stderr = directory.appendingPathComponent("stderr")
-        try Data().write(to: stdout)
         try Data().write(to: stderr)
-        let output = try FileHandle(forWritingTo: stdout)
         let errors = try FileHandle(forWritingTo: stderr)
-        process.standardOutput = output
+        process.standardOutput = stdout
         process.standardError = errors
         try process.run()
+        let output = try stdout.fileHandleForReading.readToEnd() ?? Data()
         process.waitUntilExit()
-        try output.close()
         try errors.close()
         return CLIResult(
             status: process.terminationStatus,
-            stdout: try String(contentsOf: stdout, encoding: .utf8),
+            stdout: try XCTUnwrap(String(data: output, encoding: .utf8)),
             stderr: try String(contentsOf: stderr, encoding: .utf8)
         )
     }

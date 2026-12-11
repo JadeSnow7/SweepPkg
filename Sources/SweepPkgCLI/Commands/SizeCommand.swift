@@ -6,7 +6,7 @@ struct SizeCommand: AsyncParsableCommand {
 
     @Option(help: ArgumentHelp("Show only the top N largest packages.", valueName: "n")) var top: Int?
     @OptionGroup var selection: ProviderOptions
-    @Flag(help: "Output JSON.") var json = false
+    @OptionGroup var display: DisplayOptions
 
     func run() async throws {
         if let top, top < 1 {
@@ -17,12 +17,13 @@ struct SizeCommand: AsyncParsableCommand {
         let graph = DependencyGraph(results: results, metadata: deps)
         let report = await DiskUsageAnalyzer.analyze(results: results, graph: graph, warnings: deps.warnings)
         let document = SizeDocument(report: report, top: top)
-        CLIOutput.scanDiagnostics(results)
-        if json {
+        CLIOutput.scanDiagnostics(results, style: display.stderr)
+        if display.json {
             try CLIOutput.json(document)
         } else {
             report.warnings.forEach(CLIOutput.error)
-            try CLIOutput.text(TextFormatter.size(document))
+            try CLIOutput.text(TextFormatter.size(document, style: display.stdout))
         }
+        try selection.enforceStrictIfNeeded(results)
     }
 }

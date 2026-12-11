@@ -14,6 +14,113 @@ final class SweepPkgCLITests: XCTestCase {
         return fixture
     }
 
+    func testTerminalColorPolicyAndStyledTableAlignment() {
+        XCTAssertTrue(TerminalStyle.shouldUseColor(isTTY: true, noColorFlag: false, environment: [:]))
+        XCTAssertTrue(TerminalStyle.shouldUseColor(isTTY: true, noColorFlag: false, environment: ["NO_COLOR": ""]))
+        XCTAssertFalse(TerminalStyle.shouldUseColor(isTTY: false, noColorFlag: false, environment: [:]))
+        XCTAssertFalse(TerminalStyle.shouldUseColor(isTTY: true, noColorFlag: true, environment: [:]))
+        for environment in [["NO_COLOR": "0"], ["TERM": "dumb"]] {
+            XCTAssertFalse(TerminalStyle.shouldUseColor(isTTY: true, noColorFlag: false, environment: environment))
+        }
+        let style = TerminalStyle(enabled: true)
+        let providers = [
+            ProviderAvailability(GemProvider(toolFinder: { _ in nil })),
+            ProviderAvailability(NpmProvider(toolFinder: { _ in URL(fileURLWithPath: "/bin/npm") })),
+        ]
+        let styled = TextFormatter.providers(providers, style: style)
+        XCTAssertTrue(styled.contains("\u{1B}[1mID"))
+        XCTAssertTrue(styled.contains("\u{1B}[32myes"))
+        XCTAssertTrue(styled.contains("\u{1B}[2mno"))
+        XCTAssertEqual(TerminalStyle.stripANSI(styled), TextFormatter.providers(providers))
+        XCTAssertEqual(TerminalStyle.displayWidth("\u{1B}[1;32myes\u{1B}[0m"), 3)
+    }
+
+    func testPipedAndNoColorOutputForEveryTextCommand() throws {
+        let cli = try fixture()
+        let selection = ["--provider", "npm", "--provider", "pip", "--current-env-only"]
+        let commands = [["list"], ["search", "type"], ["deps"], ["duplicates"], ["doctor"], ["size"]]
+        try SnapshotStore.save(SnapshotDocument(scope: [], providers: []), to: cli.directory.appendingPathComponent("empty"))
+        for command in commands.map({ $0 + selection }) + [["providers"], ["snapshot", "diff", "empty", "empty"]] {
+            let piped = try cli.run(command)
+            let disabled = try cli.run(command + ["--no-color"])
+            XCTAssertEqual(piped.status, 0, piped.stderr)
+            XCTAssertEqual(disabled.status, 0, disabled.stderr)
+            XCTAssertFalse(piped.stdout.contains("\u{1B}["), piped.stdout)
+            XCTAssertFalse(piped.stderr.contains("\u{1B}["), piped.stderr)
+            XCTAssertEqual(disabled.stdout, piped.stdout)
+            XCTAssertEqual(disabled.stderr, piped.stderr)
+        }
+    }
+
+    func testStrictScanCommandsFinishOutputBeforeFailure() throws {
+        let cli = try fixture()
+        let flags = ["--current-env-only", "--strict", "--provider", "npm"]
+        for command in [["list"], ["search", "type"], ["deps"], ["duplicates"], ["doctor"], ["size"]] {
+            let success = try cli.run(command + flags + ["--json"]).jsonObject()
+            XCTAssertEqual(success["kind"] as? String, command[0])
+            let partial = try cli.run(command + flags + ["--provider", "pip", "--json"])
+            XCTAssertEqual(partial.status, 1, partial.stderr)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(partial.stdout.utf8)) as? [String: Any])
+            XCTAssertEqual(json["kind"] as? String, command[0])
+            XCTAssertTrue(partial.stderr.contains("Re-run without --strict or pass --provider"), partial.stderr)
+            if command[0] == "list" || command[0] == "search" {
+                let providers = try XCTUnwrap(json["providers"] as? [[String: Any]])
+                XCTAssertEqual(providers.compactMap { $0["status"] as? String }, ["ok", "failed"])
+            }
+        }
+        let save = ["snapshot", "save", "partial.json"] + flags
+        XCTAssertEqual(try cli.run(save).status, 0)
+        let partialSave = try cli.run(save + ["--provider", "pip"])
+        XCTAssertEqual(partialSave.status, 1, partialSave.stderr)
+        XCTAssertEqual(partialSave.stdout, "")
+        XCTAssertTrue(partialSave.stderr.hasPrefix("saved 1 package from 1 provider"))
+        let snapshot = try SnapshotStore.load(from: cli.directory.appendingPathComponent("partial.json"))
+        XCTAssertEqual(snapshot.providers.map(\.status), [.ok, .failed])
+    }
+
+    func testStrictIncompleteScanRetainsSuccessfulPackagesAndWarnings() throws {
+        let cli = try fixture()
+        let listing = #"{"dependencies":{"typescript":{"version":"5"},"broken":{}}}"#
+        try Data(listing.utf8).write(to: cli.directory.appendingPathComponent("npm-list.json"))
+        let command = ["list", "--current-env-only", "--provider", "npm"]
+        let normal = try cli.run(command)
+        let strict = try cli.run(command + ["--strict"])
+        XCTAssertEqual(normal.status, 0)
+        XCTAssertEqual(strict.status, 1)
+        XCTAssertEqual(strict.stdout, normal.stdout)
+        XCTAssertTrue(strict.stdout.contains("typescript"))
+        XCTAssertTrue(strict.stderr.hasPrefix(normal.stderr + "Strict mode failed:"))
+        XCTAssertTrue(normal.stderr.contains("warning: Skipped 1 malformed entries"))
+    }
+
+    func testStrictChecksNestedEnvironmentsEvenWhenProviderIsComplete() throws {
+        let selection = try ProviderOptions.parse(["--strict"])
+        for (status, complete) in [(PackageScanResult.Status.failed("bad env"), true), (.ok, false)] {
+            let environment = EnvironmentScanResult(id: "e", label: "e", kind: .custom, executablePath: "/e",
+                                                    status: status, isComplete: complete)
+            let result = PackageScanResult(providerID: "pip", displayName: "pip", status: .ok, environments: [environment])
+            XCTAssertThrowsError(try selection.enforceStrictIfNeeded([result])) { XCTAssertTrue($0 is StrictScanFailure) }
+        }
+        XCTAssertNoThrow(try selection.enforceStrictIfNeeded([.notInstalled(providerID: "pip", displayName: "pip")]))
+    }
+
+    func testProviderSuggestionsAndMissingArgumentHints() throws {
+        let cli = try fixture()
+        for (input, suggestion) in [("brew", "homebrew_formula or homebrew_cask"), ("uv", "uv_tool"),
+                                    ("car", "cargo"), ("crgo", "cargo")] {
+            let result = try cli.run(["list", "--provider", input])
+            XCTAssertEqual(result.status, 2)
+            XCTAssertTrue(result.stderr.contains("Did you mean \(suggestion)?"), result.stderr)
+            XCTAssertTrue(result.stderr.contains(ids.joined(separator: ", ")))
+        }
+        for flags in [["--env-path"], ["--env-path", "missing"]] {
+            let result = try cli.run(["list"] + flags)
+            XCTAssertEqual(result.status, 2)
+            XCTAssertTrue(result.stderr.contains("virtual environment directory, project directory containing .venv/venv, or executable path"))
+        }
+        XCTAssertTrue(try cli.run([]).stderr.contains("Run 'sweep-pkg --help' for usage."))
+    }
+
     func testVersionAndHelpExitCleanly() throws {
         let cli = try fixture()
         let version = try cli.run(["--version"])
@@ -234,6 +341,12 @@ final class SweepPkgCLITests: XCTestCase {
         let result = try cli.run(args)
         XCTAssertEqual(result.status, 0)
         XCTAssertEqual(result.stderr, "")
+        let diff = SnapshotDiffer.compare(before: old, after: new, beforeFile: "./old.json", afterFile: "new.json")
+        let colored = TextFormatter.diff(diff, style: TerminalStyle(enabled: true))
+        for marker in ["\u{1B}[32m+", "\u{1B}[31m-", "\u{1B}[33m~", "\u{1B}[35m?"] {
+            XCTAssertTrue(colored.contains(marker))
+        }
+        XCTAssertEqual(TerminalStyle.stripANSI(colored) + "\n", result.stdout)
         XCTAssertEqual(result.stdout, """
             + npm [default]        gamma  4
             - npm [default]        beta   0
@@ -349,7 +462,7 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(try cli.run(["doctor", "--snapshot", "missing"]).status, 1)
         try Data(#"{"schemaVersion":99}"#.utf8).write(to: cli.directory.appendingPathComponent("future"))
         XCTAssertEqual(try cli.run(["doctor", "--snapshot", "future"]).status, 1)
-        for flags in [["--provider", "npm"], ["--env-path", "."], ["--current-env-only"]] {
+        for flags in [["--provider", "npm"], ["--env-path", "."], ["--current-env-only"], ["--strict"]] {
             XCTAssertEqual(try cli.run(args + flags).status, 2)
         }
     }
@@ -367,6 +480,18 @@ final class SweepPkgCLITests: XCTestCase {
         let text = try cli.run(args + ["--top", "1"])
         for field in ["PACKAGES", "EXCLUSIVE", "SHARED", "CLOSURE", "Total (deduplicated)", "KB"] {
             XCTAssertTrue(text.stdout.contains(field), text.stdout)
+        }
+        // Each numeric cell ends at the same character offset as its heading.
+        let tables = text.stdout.components(separatedBy: "\n\n")
+        let cellEnd = try NSRegularExpression(pattern: #"\S(?= {2,}|$)"#)
+        for (table, numericColumns) in zip(tables, [2, 4]) {
+            let ends = table.split(separator: "\n").map { line in
+                let row = String(line)
+                return cellEnd.matches(in: row, range: NSRange(row.startIndex..., in: row))
+                    .map(\.range.location).suffix(numericColumns)
+            }
+            XCTAssertEqual(ends.count, 2, table)
+            XCTAssertEqual(ends.first, ends.last, table)
         }
         XCTAssertEqual(try cli.run(args + ["--top", "0"]).status, 2)
     }
@@ -397,19 +522,24 @@ final class SweepPkgCLITests: XCTestCase {
         let cli = try fixture()
         let file = cli.directory.appendingPathComponent("input")
         try SnapshotStore.save(SnapshotDocument(scope: [], providers: []), to: cli.directory.appendingPathComponent("valid"))
-        for (content, diagnostic) in [(nil, "Cannot read snapshot"), ("{broken", "Invalid snapshot JSON"),
-                                      (#"{"schemaVersion":99}"#, "Unsupported snapshot schema version"),
-                                      (#"{"schemaVersion":1,"kind":"list"}"#, "Expected document kind 'snapshot'")] {
+        for (content, diagnostic, hint) in [
+            (nil, "Cannot read snapshot", "sweep-pkg snapshot save <file>"),
+            ("{broken", "Invalid snapshot JSON", "snapshot JSON file created by 'sweep-pkg snapshot save'"),
+            (#"{"schemaVersion":99}"#, "Unsupported snapshot schema version", "brew upgrade sweep-pkg"),
+            (#"{"schemaVersion":1,"kind":"list"}"#, "Expected document kind 'snapshot'", "snapshot JSON file created by 'sweep-pkg snapshot save'"),
+        ] {
             if let content { try Data(content.utf8).write(to: file) }
             let result = try cli.run(["snapshot", "diff", "valid", "input", "--json"])
             XCTAssertEqual(result.status, 1)
             XCTAssertEqual(result.stdout, "")
             XCTAssertTrue(result.stderr.contains(diagnostic), result.stderr)
+            XCTAssertTrue(result.stderr.contains(hint), result.stderr)
         }
         let save = try cli.run(["snapshot", "save", "missing/out.json", "--provider", "gem"])
         XCTAssertEqual(save.status, 1)
         XCTAssertEqual(save.stdout, "")
         XCTAssertTrue(save.stderr.contains("Cannot write snapshot"))
+        XCTAssertTrue(save.stderr.contains("parent directory exists and is writable"))
     }
 
     func testMalformedUnknownSnapshotFieldsAreStillInvalidJSON() throws {

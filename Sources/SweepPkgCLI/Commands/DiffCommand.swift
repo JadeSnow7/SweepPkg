@@ -7,7 +7,7 @@ struct DiffCommand: ParsableCommand {
 
     @Argument(help: "Earlier snapshot file.") var before: String
     @Argument(help: "Later snapshot file.") var after: String
-    @Flag(help: "Output JSON.") var json = false
+    @OptionGroup var display: DisplayOptions
 
     func run() throws {
         let diff = try SnapshotDiffer.compare(
@@ -15,10 +15,10 @@ struct DiffCommand: ParsableCommand {
             after: SnapshotStore.load(from: URL(fileURLWithPath: after)),
             beforeFile: before, afterFile: after
         )
-        if json {
+        if display.json {
             try CLIOutput.json(diff)
         } else {
-            try CLIOutput.text(TextFormatter.diff(diff))
+            try CLIOutput.text(TextFormatter.diff(diff, style: display.stdout))
         }
     }
 }

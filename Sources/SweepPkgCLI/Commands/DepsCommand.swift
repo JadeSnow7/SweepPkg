@@ -7,7 +7,7 @@ struct DepsCommand: AsyncParsableCommand {
     @Argument(help: "Optional package name to inspect dependencies and removal impact.") var package: String?
     @Flag(help: "List top-level packages with no dependents.") var leaves = false
     @OptionGroup var selection: ProviderOptions
-    @Flag(help: "Output JSON.") var json = false
+    @OptionGroup var display: DisplayOptions
 
     func run() async throws {
         if package != nil && leaves {
@@ -17,12 +17,13 @@ struct DepsCommand: AsyncParsableCommand {
         let deps = await DependencyCollector().collect(for: results)
         let graph = DependencyGraph(results: results, metadata: deps)
         let document = DepsDocument(graph: graph, query: package, warnings: deps.warnings)
-        CLIOutput.scanDiagnostics(results)
-        if json {
+        CLIOutput.scanDiagnostics(results, style: display.stderr)
+        if display.json {
             try CLIOutput.json(document)
         } else {
             deps.warnings.forEach(CLIOutput.error)
-            try CLIOutput.text(TextFormatter.deps(document))
+            try CLIOutput.text(TextFormatter.deps(document, style: display.stdout))
         }
+        try selection.enforceStrictIfNeeded(results)
     }
 }

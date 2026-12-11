@@ -23,5 +23,6 @@ struct SaveCommand: AsyncParsableCommand {
         let packagesLabel = count == 1 ? "package" : "packages"
         let providersLabel = scanned == 1 ? "provider" : "providers"
         CLIOutput.error("saved \(count) \(packagesLabel) from \(scanned) \(providersLabel) to \(file)")
+        try selection.enforceStrictIfNeeded(results)
     }
 }

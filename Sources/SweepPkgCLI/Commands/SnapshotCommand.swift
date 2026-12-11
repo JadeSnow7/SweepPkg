@@ -7,6 +7,6 @@ struct SnapshotCommand: AsyncParsableCommand {
     )
 
     func run() async throws {
-        throw ValidationError("Missing snapshot subcommand. Choose save or diff.")
+        throw ValidationError("Missing snapshot subcommand. Choose save or diff. Run 'sweep-pkg snapshot --help' for usage.")
     }
 }

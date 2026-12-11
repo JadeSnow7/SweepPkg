@@ -9,25 +9,28 @@ struct DoctorCommand: AsyncParsableCommand {
         "Check paths recorded in an existing snapshot file instead of live scanning.", valueName: "file"
     )) var snapshot: String?
     @OptionGroup var selection: ProviderOptions
-    @Flag(help: "Output JSON.") var json = false
+    @OptionGroup var display: DisplayOptions
 
     func run() async throws {
+        let results: [PackageScanResult]
         let document: DoctorDocument
         if let snapshot {
-            guard selection.provider.isEmpty, selection.envPath.isEmpty, !selection.currentEnvOnly else {
-                throw ValidationError("Cannot combine --snapshot with --provider, --env-path, or --current-env-only.")
+            guard selection.provider.isEmpty, selection.envPath.isEmpty, !selection.currentEnvOnly, !selection.strict else {
+                throw ValidationError("Cannot combine --snapshot with --provider, --env-path, --current-env-only, or --strict.")
             }
+            results = []
             let loaded = try SnapshotStore.load(from: URL(fileURLWithPath: snapshot))
             document = DoctorDocument(snapshot: loaded, snapshotFile: snapshot)
         } else {
-            let results = try await selection.scanResults()
-            CLIOutput.scanDiagnostics(results)
+            results = try await selection.scanResults()
+            CLIOutput.scanDiagnostics(results, style: display.stderr)
             document = DoctorDocument(results: results)
         }
-        if json {
+        if display.json {
             try CLIOutput.json(document)
         } else {
-            try CLIOutput.text(TextFormatter.doctor(document))
+            try CLIOutput.text(TextFormatter.doctor(document, style: display.stdout))
         }
+        try selection.enforceStrictIfNeeded(results)
     }
 }

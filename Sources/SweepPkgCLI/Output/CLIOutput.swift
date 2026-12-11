@@ -16,16 +16,17 @@ enum CLIOutput {
         FileHandle.standardError.write(Data((message + "\n").utf8))
     }
 
-    static func scanDiagnostics(_ results: [PackageScanResult]) {
+    static func scanDiagnostics(_ results: [PackageScanResult], style: TerminalStyle) {
         for result in results {
-            TextFormatter.diagnostics(ProviderScanRecord(result)).forEach(error)
+            TextFormatter.diagnostics(ProviderScanRecord(result), style: style).forEach(error)
         }
     }
 
-    static func packages(_ providers: [ProviderScanRecord]) throws {
-        try text(TextFormatter.packages(providers))
+    static func packages(_ providers: [ProviderScanRecord], display: DisplayOptions) throws {
+        try text(TextFormatter.packages(providers, style: display.stdout))
+        let stderr = display.stderr
         for provider in providers {
-            for message in TextFormatter.diagnostics(provider) {
+            for message in TextFormatter.diagnostics(provider, style: stderr) {
                 error(message)
             }
         }
