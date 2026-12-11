@@ -1,8 +1,8 @@
 # SweepPkg 路标图
 
 - 状态：已确认
-- 最后更新：2026-12-10
-- 当前阶段：**M2 已完成（本地 + 双平台 CI 均通过）；下一阶段 M3**
+- 最后更新：2026-12-11
+- 当前阶段：**M3 进行中（M0–M2 均已完成且双平台 CI 全绿）**
 
 ## 一句话目标
 
@@ -23,7 +23,7 @@ flowchart LR
 | M0 | 第 1 周 | 从 SwiftSweep 提取扫描代码，做出首版 5 个命令，在真实 Mac 上验收 | 已完成（见 [acceptance/m0.md](acceptance/m0.md)） |
 | M1 | 第 2–3 周 | 识别多个运行环境，给每个安装实例一个稳定标识；新增 Cargo、uv 适配器 | 已完成（见 [acceptance/m1.md](acceptance/m1.md)） |
 | M2 | 第 4 周 | 分析重复安装、依赖关系、失效路径和磁盘占用 | 已完成（见 [acceptance/m2.md](acceptance/m2.md)） |
-| M3 | 第 5 周 | 完善终端体验和文档，发布 v0.1.0，提供 Homebrew Tap 安装 | 未开始 |
+| M3 | 第 5 周 | 完善终端体验和文档，发布 v0.1.0，提供 Homebrew Tap 安装 | 进行中 |
 | M4 | 第 6 周 | Atomium 在 Agent 任务前后调用快照，生成依赖变更报告 | 未开始 |
 
 时间是建议值。每个阶段以"完成标准"全部满足为准，进度取决于实机验收和扫描质量。
@@ -173,7 +173,7 @@ flowchart LR
 
 ## 技术选型与待确认事项
 
-M0 相关的 5 项决定（D1–D4、D6）已确认并记入 [ADR 0003](decisions/0003-m0-tech-decisions.md)；M1 相关的 4 项决定（D5、D7–D9）已确认并记入 [ADR 0004](decisions/0004-m1-tech-decisions.md)；M2 相关的 4 项决定（D10–D13）已确认并记入 [ADR 0005](decisions/0005-m2-tech-decisions.md)。
+M0 相关的 5 项决定（D1–D4、D6）已确认并记入 [ADR 0003](decisions/0003-m0-tech-decisions.md)；M1 相关的 4 项决定（D5、D7–D9）已确认并记入 [ADR 0004](decisions/0004-m1-tech-decisions.md)；M2 相关的 4 项决定（D10–D13）已确认并记入 [ADR 0005](decisions/0005-m2-tech-decisions.md)；M3 相关的 4 项决定（D14–D17）已确认并记入 [ADR 0006](decisions/0006-m3-release-and-ux.md)。
 
 | 编号 | 问题 | 结论 / 建议 | 理由 | 代价 | 状态 |
 | --- | --- | --- | --- | --- | --- |
@@ -190,3 +190,7 @@ M0 相关的 5 项决定（D1–D4、D6）已确认并记入 [ADR 0003](decision
 | D11 | M2 JSON 版本与 `snapshot save` 依赖采集 | 保持 `schemaVersion: 2`（仅加可选字段）；`snapshot save` 默认采轻量依赖，提供 `--no-deps` | 零破坏，Agent 直接从 `snapshot diff` 拿依赖变更 | `snapshot save` 略增不到 1 秒 | 已确认（ADR 0005） |
 | D12 | M2 磁盘占用口径 | POSIX `lstat`（`st_blocks * 512`）+ `(dev, ino)` 硬链接去重 + 不跟随符号链接 | 与 `du` 同口径，可解释且不重复计数 | 极小文件按文件系统块对齐计费 | 已确认（ADR 0005） |
 | D13 | M2 依赖图存储与覆盖边界 | 纯内存计算（不引入 SQLite）；依赖图覆盖 Brew Formula / pip / npm / gem；磁盘占用覆盖全部 7 个生态 | 保持扫描库零外部依赖、跨平台构建极快 | 单次查询按需构建内存图 | 已确认（ADR 0005） |
+| D14 | M3 Homebrew 分发方式 | 预编译二进制 GitHub Release（`release.yml`）+ Homebrew Formula 自动装补全 | `brew install` 秒装，无需用户安装 Xcode/Swift | 需维护 Release 工作流 | 已确认（ADR 0006） |
+| D15 | M3 Tap 仓库与发布时机 | 复用现有 `JadeSnow7/homebrew-tap`，双平台 CI 与验收通过后打 `v0.1.0` 并实装验收 | 统一管理个人 Tap，避免多仓库碎片化 | — | 已确认（ADR 0006） |
+| D16 | M3 是否加入 `--strict` | 加入 `--strict`，失败或不完整扫描时仍输出结果但返回退出码 `1` | 满足严格 CI 流水线需求 | — | 已确认（ADR 0006） |
+| D17 | M3 终端着色策略 | TTY 自动语义着色；管道 / `NO_COLOR` / `TERM=dumb` / `--no-color` / `--json` 自动去色 | 终端更易读，脚本与管道零污染 | 列宽计算需剥离 ANSI 控制符 | 已确认（ADR 0006） |

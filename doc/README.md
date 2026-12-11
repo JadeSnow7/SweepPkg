@@ -14,7 +14,7 @@ SweepPkg 是对 [SwiftSweep](https://github.com/JadeSnow7/SwiftSweep) 的一次�
 | --- | --- | --- |
 | [roadmap.md](roadmap.md) | 路标图：M0–M4 的目标、交付物、完成标准，待确认事项 | 已确认 |
 | [architecture.md](architecture.md) | 模块划分、依赖规则、从 SwiftSweep 提取的对照表 | 已实现 |
-| [spec/cli.md](spec/cli.md) | 命令、参数、输出位置、退出码 | 已实现（M2） |
+| [spec/cli.md](spec/cli.md) | 命令、参数、输出位置、退出码、着色与补全 | 已确认（M3） |
 | [spec/json-output.md](spec/json-output.md) | 所有 `--json` 输出和快照文件的结构（v2 + v1 兼容） | 已实现（M2） |
 | [spec/snapshot-diff.md](spec/snapshot-diff.md) | 快照比较规则：多环境比较、依赖变化、v1 兼容 | 已实现（M2） |
 | [spec/providers.md](spec/providers.md) | 扫描适配器协议、7 个适配器、多环境发现与工具查找规则 | 已实现（M1） |
