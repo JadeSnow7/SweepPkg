@@ -182,7 +182,7 @@ private struct WorktreeGit: Sendable {
         } else if let repo = item.repo, prunable, missing {
             safety = .safe
             reasons.append("Git marks the missing worktree registration as prunable")
-            command = "git -C " + quote(repo) + " worktree prune"
+            command = "git -C " + shellQuote(repo) + " worktree prune"
         } else if reg == nil {
             reasons.append("Main repository is missing or cannot confirm the worktree registration")
         } else if !directory || prunable {
@@ -203,7 +203,7 @@ private struct WorktreeGit: Sendable {
             if let repo = item.repo, dirtyCount == 0, merged == true, unpushed != true, !upstreamCheckFailed,
                let days, days >= threshold {
                 safety = .safe
-                command = "git -C " + quote(repo) + " worktree remove " + quote(path)
+                command = "git -C " + shellQuote(repo) + " worktree remove " + shellQuote(path)
             }
         }
         return .init(id: path, path: path, repoPath: item.repo,
@@ -222,16 +222,9 @@ private struct WorktreeGit: Sendable {
         var newest: Date?
         for name in names {
             guard let info = fileInfo(path + "/" + name) else { return nil }
-            #if os(Linux)
-            let mtime = info.st_mtim
-            #else
-            let mtime = info.st_mtimespec
-            #endif
-            let date = Date(timeIntervalSince1970: Double(mtime.tv_sec) + Double(mtime.tv_nsec) / 1e9)
+            let date = modificationDate(info)
             newest = max(newest ?? date, date)
         }
         return newest
     }
-
-    private func quote(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 }

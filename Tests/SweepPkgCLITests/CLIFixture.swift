@@ -62,7 +62,7 @@ final class CLIFixture {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
 
-    func run(_ arguments: [String]) throws -> CLIResult {
+    func run(_ arguments: [String], environment: [String: String] = [:]) throws -> CLIResult {
         #if os(macOS)
         let testBundle = Bundle(for: SweepPkgCLITests.self).bundleURL
         #else
@@ -72,7 +72,7 @@ final class CLIFixture {
         process.executableURL = testBundle.deletingLastPathComponent().appendingPathComponent("sweep-pkg")
         process.arguments = arguments
         process.currentDirectoryURL = directory
-        process.environment = ["PATH": directory.path, "SWEEP_TEST_CALLS": calls.path]
+        process.environment = ["PATH": directory.path, "SWEEP_TEST_CALLS": calls.path].merging(environment) { _, value in value }
 
         // Drain stdout while the child runs. A separate stderr file cannot fill a second pipe.
         let stdout = Pipe()

@@ -57,26 +57,15 @@ struct WorktreeDiscovery {
     init(roots explicit: [String], home: String, includeAIRoots: Bool) {
         var paths = [String: WorktreeSource]()
         for root in explicit.isEmpty ? ["."] : explicit {
-            paths[Self.entryPath(root)] = .workspace
+            paths[entryPath(root)] = .workspace
         }
         if includeAIRoots {
             for source in [WorktreeSource.t3, .codex, .cursor] {
-                let path = Self.entryPath(home + "/." + source.rawValue + "/worktrees")
+                let path = entryPath(home + "/." + source.rawValue + "/worktrees")
                 if fileInfo(path) != nil { paths[path] = source }
             }
         }
         roots = paths.map { (path: $0.key, source: $0.value) }.sorted { $0.path < $1.path }
-    }
-
-    // Resolve parent aliases (e.g. /var on macOS), preserving a final symlink as its own audited entry.
-    static func entryPath(_ path: String) -> String {
-        let url = URL(fileURLWithPath: path)
-        if fileInfo(url.path).map({ $0.st_mode & S_IFMT }) != S_IFLNK {
-            return canonicalPath(url.path) ?? url.path
-        }
-        let parent = url.deletingLastPathComponent().path
-        guard let resolved = canonicalPath(parent) else { return url.path }
-        return URL(fileURLWithPath: resolved).appendingPathComponent(url.lastPathComponent).path
     }
 
     mutating func discover(maxDepth: Int) {
@@ -159,7 +148,7 @@ struct WorktreeDiscovery {
     }
 
     mutating func register(_ registration: WorktreeRegistration, repo: String) {
-        let path = Self.entryPath(registration.path)
+        let path = entryPath(registration.path)
         let source = roots.first { $0.source != .workspace && containsPath($0.path, path) }?.source
         var item = candidates[path] ?? WorktreeCandidate(path: path, source: source ?? .registered)
         // A stale registration can refer to a path now occupied by a different repository.

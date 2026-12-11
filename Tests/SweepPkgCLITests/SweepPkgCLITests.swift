@@ -127,7 +127,7 @@ final class SweepPkgCLITests: XCTestCase {
         XCTAssertEqual(version.status, 0)
         XCTAssertEqual(version.stdout, SweepPkgVersion.current + "\n")
         XCTAssertEqual(version.stderr, "")
-        let commands = ["providers", "list", "search", "snapshot", "deps", "duplicates", "doctor", "size", "graph", "memory", "worktrees", "completion"]
+        let commands = ["providers", "list", "search", "snapshot", "deps", "duplicates", "doctor", "size", "graph", "memory", "worktrees", "artifacts", "caches", "disk", "completion"]
         for command in [[]] + commands.map({ [$0] }) + [["snapshot", "save"], ["snapshot", "diff"]] {
             let result = try cli.run(command + ["--help"])
             XCTAssertEqual(result.status, 0)
@@ -787,5 +787,74 @@ extension SweepPkgCLITests {
         let invalid = try cli.run(["memory", "--top", "-1"])
         XCTAssertEqual(invalid.status, 2)
         XCTAssertTrue(invalid.stdout.isEmpty)
+    }
+}
+
+extension SweepPkgCLITests {
+    func testArtifactsCommand() throws {
+        let cli = try fixture()
+        try Data().write(to: cli.directory.appendingPathComponent("package.json"))
+        let args = ["artifacts", "--root", ".", "--root", ".", "--only-reclaimable", "--stale-days", "0"]
+        let document = try cli.run(args + ["--json"]).jsonObject()
+        XCTAssertEqual(document["kind"] as? String, "artifacts")
+        XCTAssertEqual(document["schemaVersion"] as? Int, 2)
+        XCTAssertEqual((document["scannedRoots"] as? [String])?.count, 1)
+        let item = try XCTUnwrap((document["artifacts"] as? [[String: Any]])?.first)
+        XCTAssertEqual(item["category"] as? String, "build_artifact")
+        XCTAssertEqual(item["safety"] as? String, "caution")
+        XCTAssertNotNil(item["suggestedCommand"])
+        let text = try cli.run(args + ["--no-color"])
+        XCTAssertEqual(text.status, 0)
+        XCTAssertTrue(text.stdout.contains("No dependency lockfile"))
+        XCTAssertFalse(text.stdout.contains("\u{1b}["))
+    }
+
+    func testCachesCommand() throws {
+        let cli = try fixture()
+        let env = ["HOME": cli.directory.path]
+        let args = ["caches", "--category", "ai_data", "--include-missing"]
+        let document = try cli.run(args + ["--json"], environment: env).jsonObject()
+        XCTAssertEqual(document["kind"] as? String, "caches")
+        XCTAssertEqual(document["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(document["categoryFilter"] as? String, "ai_data")
+        let entries = try XCTUnwrap(document["entries"] as? [[String: Any]])
+        XCTAssertEqual(entries.count, 11)
+        for entry in entries {
+            XCTAssertEqual(entry["safety"] as? String, "caution")
+            XCTAssertEqual(entry["exists"] as? Bool, false)
+            XCTAssertNil(entry["lastModifiedAt"])
+        }
+        let text = try cli.run(args + ["--no-color"], environment: env)
+        XCTAssertEqual(text.status, 0)
+        XCTAssertTrue(text.stdout.contains("missing"))
+        XCTAssertTrue(text.stdout.contains(".codex/sessions"))
+    }
+
+    func testDiskCommand() throws {
+        let cli = try fixture()
+        let document = try cli.run(["disk", "--max-depth", "0", "--json"]).jsonObject()
+        XCTAssertEqual(document["kind"] as? String, "disk")
+        XCTAssertEqual(document["schemaVersion"] as? Int, 2)
+        let root = try XCTUnwrap(document["root"] as? [String: Any])
+        XCTAssertNil(root["children"])
+        XCTAssertNil(root["isCollapsedOther"])
+        XCTAssertGreaterThan(try XCTUnwrap(root["fileCount"] as? Int), 0)
+        let text = try cli.run(["disk", ".", "--top-children", "1", "--no-color"])
+        XCTAssertEqual(text.status, 0)
+        XCTAssertTrue(text.stdout.contains("other items"))
+        XCTAssertTrue(text.stdout.contains("physical"))
+    }
+
+    func testDiskAnalysisUsageErrorsExitTwo() throws {
+        let cli = try fixture()
+        for args in [["artifacts", "--max-depth", "-1"], ["artifacts", "--min-mb", "-1"],
+                     ["artifacts", "--min-mb", String(Int64.max)], ["artifacts", "--stale-days", "-1"],
+                     ["caches", "--category", "general"], ["disk", "--max-depth", "-1"],
+                     ["disk", "--top-children", "0"], ["disk", "--min-percent", "101"],
+                     ["disk", "--min-percent", "-0.1"], ["disk", "--min-percent", "nan"]] {
+            let result = try cli.run(args)
+            XCTAssertEqual(result.status, 2, "\(args): \(result.stderr)")
+            XCTAssertTrue(result.stdout.isEmpty)
+        }
     }
 }

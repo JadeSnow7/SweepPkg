@@ -252,3 +252,51 @@ extension TextFormatter {
         return lines.joined(separator: "\n")
     }
 }
+
+extension TextFormatter {
+    private static func grade(_ safety: SafetyGrade, style: TerminalStyle) -> String {
+        switch safety {
+        case .safe: style.green(safety.rawValue)
+        case .caution: style.yellow(safety.rawValue)
+        case .protected: style.dim(safety.rawValue)
+        }
+    }
+
+    static func artifacts(_ document: ArtifactsDocument, style: TerminalStyle) -> String {
+        let s = document.summary
+        var lines = [style.bold("Build artifacts"),
+                     "\(s.artifactCount) artifacts in \(s.projectCount) projects · \(bytes(s.totalBytes))",
+                     "Safe: \(bytes(s.safeBytes)) · Caution: \(bytes(s.cautionBytes))"]
+        for item in document.artifacts {
+            lines += ["\n\(grade(item.safety, style: style))  \(item.path)  \(bytes(item.sizeBytes))",
+                      "  " + item.reasons.joined(separator: " · "), "  " + item.suggestedCommand]
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func caches(_ document: CachesDocument, style: TerminalStyle) -> String {
+        let s = document.summary
+        let rows = document.entries.map {
+            [grade($0.safety, style: style), $0.category.rawValue, $0.exists ? bytes($0.sizeBytes) : "missing", $0.path]
+        }
+        return [style.bold("Package and AI caches"), "\(s.entryCount) entries · \(bytes(s.totalBytes))",
+                "Safe: \(bytes(s.safeBytes)) · Caution: \(bytes(s.cautionBytes))",
+                table([["SAFETY", "CATEGORY", "SIZE", "PATH"].map(style.bold)] + rows, rightAlignedColumns: [2])]
+            .joined(separator: "\n")
+    }
+
+    static func disk(_ document: DiskTreeDocument, style: TerminalStyle) -> String {
+        let s = document.summary
+        var lines = [style.bold("Disk usage · " + document.targetPath),
+                     "\(bytes(s.totalPhysicalBytes)) physical · \(bytes(s.totalLogicalBytes)) logical · \(s.fileCount) files",
+                     "Safe: \(bytes(s.reclaimableBytes)) · Caution: \(bytes(s.cautionBytes))"]
+        func append(_ node: DiskTreeNode, indent: String) {
+            let label = node.isCollapsedOther == true ? style.dim(node.name) : node.name
+            let detail = node.isCollapsedOther == true ? "" : "  \(node.category.rawValue)  \(grade(node.safety, style: style))"
+            lines.append("\(indent)\(label)  \(bytes(node.physicalBytes))\(detail)")
+            for child in node.children ?? [] { append(child, indent: indent + "  ") }
+        }
+        append(document.root, indent: "")
+        return lines.joined(separator: "\n")
+    }
+}
