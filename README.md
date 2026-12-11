@@ -1,18 +1,59 @@
 # SweepPkg
 
-SweepPkg 是面向开发者和 AI Agent 的只读包管理工具。它支持 7 个扫描适配器，包括 Homebrew Formula、Homebrew Cask、npm、pip、RubyGems、Cargo 和 uv Tools。项目提供扫描库 `SweepPkgCore` 和命令行工具 `sweep-pkg`。
+SweepPkg 是面向开发者和 AI Agent 的只读命令行工具，用于盘点已安装的软件包、比较环境变化和分析磁盘占用。
 
-## 构建与测试
+## 安装 v0.1.0
 
-需要 Swift 6.0 或更新版本。macOS 最低支持 13。
+通过 Homebrew Tap（第三方软件源）安装预编译版本，支持 macOS arm64 和 Linux x86_64，并自动安装 zsh、bash、fish 补全脚本。
+
+```sh
+brew install jadesnow7/tap/sweep-pkg
+sweep-pkg --version
+```
+
+从源码构建需要 Swift 6.0 或更新版本，macOS 最低支持 13。在仓库根目录运行以下命令，构建产物位于 `.build/release/sweep-pkg`。
 
 ```sh
 swift build -c release --product sweep-pkg
-swift test
-Tests/Integration/smoke.sh
+export PATH="$PWD/.build/release:$PATH"
 ```
 
-端到端检查需要 `python3`，默认使用 `.build/release/sweep-pkg`。也可以把其他构建产物的路径传给脚本。
+## 快速上手
+
+查看可用的包管理器、列出已安装的包或按包名查找。
+
+```sh
+sweep-pkg providers
+sweep-pkg list
+sweep-pkg search openssl
+```
+
+扫描默认发现多个 Python 和 Node.js 环境。可以显式加入项目虚拟环境，也可以只扫描当前 `PATH` 对应的环境。
+
+```sh
+sweep-pkg list --provider pip --env-path "$HOME/projects/my-project/.venv" --json
+sweep-pkg list --provider npm --current-env-only
+```
+
+在软件包变更前后各保存一份快照，再比较差异。
+
+```sh
+sweep-pkg snapshot save before.json
+# 软件包变更后运行以下命令
+sweep-pkg snapshot save after.json
+sweep-pkg snapshot diff before.json after.json --json
+```
+
+查看依赖与删除影响、重复安装、失效路径和占用最高的软件包。
+
+```sh
+sweep-pkg deps openssl@3 --provider homebrew_formula
+sweep-pkg duplicates
+sweep-pkg doctor --snapshot after.json
+sweep-pkg size --top 10
+```
+
+依赖分析支持 Homebrew Formula、pip、npm 和 RubyGems，在同一包管理器的同一环境内解析依赖。删除影响基于已采集的依赖信息。
 
 ## 命令
 
@@ -21,31 +62,65 @@ Tests/Integration/smoke.sh
 | `sweep-pkg providers` | 查看支持的包管理器及其可用状态 |
 | `sweep-pkg list` | 列出已安装的软件包及其环境 |
 | `sweep-pkg search <关键词>` | 按包名查找软件包 |
-| `sweep-pkg snapshot save <文件>` | 保存扫描结果，默认包含轻量依赖信息。可用 `--no-deps` 跳过采集 |
-| `sweep-pkg snapshot diff <旧快照> <新快照>` | 按环境比较两份快照，查看新增、移除、版本变化及可比较的依赖变化 |
-| `sweep-pkg deps [包名]` | 查看各安装实例的直接依赖、传递依赖和删除影响。省略包名或传入 `--leaves` 列出无人依赖的包 |
-| `sweep-pkg duplicates` | 按包名列出跨环境、同环境多版本及跨包管理器的重复安装 |
-| `sweep-pkg doctor` | 检查安装目录、环境目录、可执行文件及符号链接。传入 `--snapshot <文件>` 可在当前磁盘上检查快照记录的路径 |
-| `sweep-pkg size` | 统计包自身、独占、共享和包含依赖在内的占用。用 `--top <N>` 限制包明细行数，汇总仍覆盖所有已扫描的包 |
+| `sweep-pkg snapshot save <文件>` | 保存 v2 JSON 快照，默认包含轻量依赖信息 |
+| `sweep-pkg snapshot diff <旧快照> <新快照>` | 比较包、版本和可比较的依赖变化，兼容 v1 与 v2 快照 |
+| `sweep-pkg deps [包名]` | 查看直接依赖、传递依赖与删除影响。省略包名或使用 `--leaves` 可列出无人依赖的包 |
+| `sweep-pkg duplicates` | 查找跨环境、跨包管理器或同一环境内多版本的重复安装 |
+| `sweep-pkg doctor` | 检查失效的安装路径、工具路径和符号链接 |
+| `sweep-pkg size` | 统计包自身、独占与共享依赖空间，全局总计对硬链接去重 |
+| `sweep-pkg completion <Shell>` | 生成 zsh、bash 或 fish 的自动补全脚本 |
+| `sweep-pkg --version` | 显示版本 |
+| `sweep-pkg --help` 或 `sweep-pkg <命令> --help` | 查看帮助 |
 
-实时扫描默认发现多个 Python 和 Node.js 环境。用 `--env-path <路径>` 加入指定的环境目录、项目目录或可执行文件，可重复传入。用 `--current-env-only` 只扫描当前 `PATH` 对应的默认环境。用 `--provider <id>` 选择包管理器，可重复传入。`doctor --snapshot` 单独使用，发现失效路径时退出码仍为 0，可通过 JSON 中的 `summary.issueCount` 判断结果。
+## 常用选项
 
-依赖分析支持 Homebrew Formula、pip、npm 和 RubyGems，仅在同一包管理器的同一环境内解析依赖。删除影响反映已采集到的依赖关系。磁盘占用按实际分配的字节计算，全局总计对硬链接去重。
+扫描选项适用于 `list`、`search`、`snapshot save`、`deps`、`duplicates`、`doctor` 和 `size`。使用 `doctor --snapshot` 时请省略扫描选项。
 
-在仓库根目录构建后，可以直接运行发布版二进制文件。
+| 选项 | 作用 |
+| --- | --- |
+| `--json` | 将 v2 JSON 结果写到标准输出，供脚本和 AI Agent 读取。每个安装实例都有稳定的 `instanceId`。适用于提供结果数据的命令，`snapshot save` 始终写 JSON 文件 |
+| `--provider <id>` | 限定扫描的包管理器，可重复使用 |
+| `--env-path <路径>` | 加入环境目录、含 `.venv` 或 `venv` 的项目目录或解释器路径，可重复使用 |
+| `--current-env-only` | 只扫描当前 `PATH` 对应的默认环境 |
+| `--no-color` | 禁用终端颜色。通过管道或重定向输出时也会自动去色 |
+| `--strict` | 所选适配器或环境扫描失败或不完整时，照常输出结果并返回退出码 1 |
+| `--no-deps` | 保存快照时跳过依赖信息采集 |
+| `--leaves` | 运行 `deps` 时列出无人依赖的包 |
+| `--snapshot <文件>` | 让 `doctor` 检查快照中记录的路径。发现问题时可读取 JSON 的 `summary.issueCount` |
+| `--top <N>` | 让 `size` 仅显示占用最高的前 N 个包，汇总覆盖全量扫描结果 |
 
-```sh
-sweep_pkg=.build/release/sweep-pkg
-"$sweep_pkg" providers
-"$sweep_pkg" list --provider pip --env-path ./my-project --json
-"$sweep_pkg" list --provider npm --current-env-only
-"$sweep_pkg" search openssl
-"$sweep_pkg" snapshot save before.json
-# 在软件包发生变化后保存第二份快照
-"$sweep_pkg" snapshot save after.json
-"$sweep_pkg" snapshot diff before.json after.json --json
+`--provider` 支持 `homebrew_formula`、`homebrew_cask`、`npm`、`pip`、`gem`、`cargo` 和 `uv_tool`。
+
+## 手动配置 Shell 补全
+
+**zsh** — 生成补全文件，然后把最后两行加入 `~/.zshrc`，让 `fpath` 在 `compinit` 执行前包含补全目录。若已有 `compinit`，只需在它前面加入 `fpath` 设置。
+
+```zsh
+mkdir -p ~/.zfunc
+sweep-pkg completion zsh > ~/.zfunc/_sweep-pkg
+fpath=(~/.zfunc $fpath)
+autoload -Uz compinit && compinit
 ```
 
-JSON 输出和新快照使用 v2。每个软件包安装实例都有稳定的 `instanceId`，可用于区分不同环境中的同名包。`snapshot diff` 也能读取 v1 快照，并按工具的可执行文件路径与 v2 环境对齐。脚本和 AI Agent 可以用 `--json` 读取结构化结果。使用 `--help` 查看各命令的参数，使用 `--version` 查看版本。
+**bash** — 将下面这行加入 `~/.bashrc`，再启动新的 Bash 会话。
 
-参见[项目文档](doc/README.md)和[命令行规格](doc/spec/cli.md)。本项目采用 [Apache-2.0 许可证](LICENSE)。
+```bash
+source <(sweep-pkg completion bash)
+```
+
+**fish** — 在 Fish 中将脚本写入补全目录。
+
+```fish
+mkdir -p "$__fish_config_dir/completions"
+sweep-pkg completion fish > "$__fish_config_dir/completions/sweep-pkg.fish"
+```
+
+## 退出码
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | 命令执行完成。默认模式下，局部扫描失败仍返回 0，失败详情会随结果输出 |
+| `1` | 运行错误，例如无法读取快照，或 `--strict` 检测到扫描失败或不完整 |
+| `2` | 用法错误，例如缺少参数、未知包管理器 ID 或不支持的补全 Shell |
+
+[项目文档](doc/README.md) · [命令行规范](doc/spec/cli.md) · [更新日志](CHANGELOG.md) · [Apache-2.0 许可证](LICENSE)

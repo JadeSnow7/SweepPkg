@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test -Xswiftc -warnings-as-errors
+      - run: swift build -c release --product sweep-pkg -Xswiftc -warnings-as-errors
+      - run: Tests/Integration/smoke.sh .build/release/sweep-pkg
+      - name: Package macOS release
+        run: |
+          VERSION=0.1.0
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          archive="sweep-pkg_${VERSION}_darwin_arm64.tar.gz"
+          mkdir -p dist/staging
+          cp .build/release/sweep-pkg LICENSE README.md dist/staging/
+          cd dist
+          COPYFILE_DISABLE=1 tar -czf "$archive" -C staging sweep-pkg LICENSE README.md
+          shasum -a 256 "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweep-pkg-darwin-arm64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+
+  build-linux-x86_64:
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install python3 for smoke checks
+        run: apt-get update && apt-get install -y --no-install-recommends python3
+      - run: swift test -Xswiftc -warnings-as-errors
+      - run: swift build -c release --static-swift-stdlib --product sweep-pkg -Xswiftc -warnings-as-errors
+      - run: Tests/Integration/smoke.sh .build/release/sweep-pkg
+      - name: Package Linux release
+        run: |
+          VERSION=0.1.0
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          archive="sweep-pkg_${VERSION}_linux_x86_64.tar.gz"
+          mkdir -p dist/staging
+          cp .build/release/sweep-pkg LICENSE README.md dist/staging/
+          cd dist
+          tar -czf "$archive" -C staging sweep-pkg LICENSE README.md
+          sha256sum "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweep-pkg-linux-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-macos-arm64, build-linux-x86_64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sweep-pkg-*
+          path: dist
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat dist/*.sha256 | sort > dist/SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS.txt --title "SweepPkg $GITHUB_REF_NAME" --generate-notes

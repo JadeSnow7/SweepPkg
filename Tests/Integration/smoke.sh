@@ -30,6 +30,20 @@ expect_exit() {
     fi
 }
 
+check_no_ansi() {
+    python3 -E -c '
+import sys
+
+output = sys.stdin.buffer.read()
+shell = sys.argv[1]
+if shell and not output.strip():
+    sys.exit(f"Expected a non-empty {shell} completion script")
+if b"\x1b[" in output:
+    label = f"{shell} completion script" if shell else "text output"
+    sys.exit(f"Unexpected ANSI escape sequence in {label}")
+' "${1:-}"
+}
+
 check_json() {
     python3 -E - "$@" <<'PY'
 import json
@@ -89,7 +103,14 @@ PY
 
 expect_exit 0 --version >/dev/null
 expect_exit 0 --help >/dev/null
-expect_exit 0 providers >/dev/null
+TERM=xterm-256color NO_COLOR= expect_exit 0 providers | check_no_ansi
+TERM=xterm-256color NO_COLOR= expect_exit 0 list --current-env-only | check_no_ansi
+TERM=xterm-256color NO_COLOR= expect_exit 0 providers --no-color | check_no_ansi
+
+for shell in zsh bash fish; do
+    expect_exit 0 completion "$shell" | check_no_ansi "$shell"
+done
+expect_exit 2 completion powershell >/dev/null
 
 expect_exit 0 providers --json >"$TMP/providers.json"
 check_json providers "$TMP/providers.json"
@@ -159,6 +180,12 @@ expect_exit 1 snapshot diff "$TMP/before.json" "$TMP/invalid.json" --json >/dev/
 expect_exit 1 snapshot diff "$TMP/before.json" "$TMP/unsupported.json" --json >/dev/null
 expect_exit 2 unknown-command >/dev/null
 expect_exit 2 list --provider nonexistent_provider >/dev/null
+expect_exit 2 list --provider brew >/dev/null
+if ! grep -Fq 'Did you mean homebrew_formula' "$TMP/stderr"; then
+    printf 'Expected a Homebrew provider suggestion for --provider brew.\n' >&2
+    cat "$TMP/stderr" >&2
+    exit 1
+fi
 expect_exit 2 list --env-path "$TMP/does-not-exist" >/dev/null
 
 printf 'SweepPkg smoke checks passed.\n'
