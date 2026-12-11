@@ -23,6 +23,7 @@ SweepPkg 是对 [SwiftSweep](https://github.com/JadeSnow7/SwiftSweep) 的一次�
 | [acceptance/m1.md](acceptance/m1.md) | M1 真机与双平台 CI 验收记录 | 已完成 |
 | [acceptance/m2.md](acceptance/m2.md) | M2 真机与双平台 CI 验收记录 | 已完成 |
 | [acceptance/m3.md](acceptance/m3.md) | M3 体验打磨与 `v0.1.0` 发布验收记录 | 已完成 |
+| [acceptance/agent-eval.md](acceptance/agent-eval.md) | 多 Agent（Antigravity / Codex / Claude）零提示盲测报告 | 已完成 |
 | [decisions/](decisions/) | ADR（Architecture Decision Record，架构决策记录），每个重大决定一份 | — |
 | [notes/](notes/) | 讨论纪要存档 | — |
 
