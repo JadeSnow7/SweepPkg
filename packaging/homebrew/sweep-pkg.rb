@@ -1,20 +1,20 @@
 class SweepPkg < Formula
-  desc "Read-only package, memory, worktree and developer disk diagnostics for AI agents"
+  desc "Multi-environment package diagnostics, guarded operations, link repair and manifests for AI agents"
   homepage "https://github.com/JadeSnow7/SweepPkg"
-  version "0.2.0"
+  version "0.3.0"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.2.0/sweep-pkg_0.2.0_darwin_arm64.tar.gz"
-      sha256 "1acda56493fbc4792e532f1c90fcba4b69f31ca1bb20f0e052a9658ceb0fa037"
+      url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.3.0/sweep-pkg_0.3.0_darwin_arm64.tar.gz"
+      sha256 "20f1bf0c7cc0f11c0abbf6781cf538fe81c7f20ae17432d96e0d683b734a79ce"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.2.0/sweep-pkg_0.2.0_linux_x86_64.tar.gz"
-      sha256 "7478e7d070dcc52297bf8627d55a1145e244ba431011c94410775de652915773"
+      url "https://github.com/JadeSnow7/SweepPkg/releases/download/v0.3.0/sweep-pkg_0.3.0_linux_x86_64.tar.gz"
+      sha256 "159c864be915028383a832f894638545e24cac4c0ae04831af8f959ff75597be"
     end
   end
 
@@ -27,5 +27,6 @@ class SweepPkg < Formula
     assert_match version.to_s, shell_output("#{bin}/sweep-pkg --version")
     assert_match '"homebrew_formula"', shell_output("#{bin}/sweep-pkg providers --json")
     assert_match '"memory"', shell_output("#{bin}/sweep-pkg memory --top 0 --json")
+    assert_match '"env_list"', shell_output("SWEEP_PKG_REGISTRY_PATH=#{testpath}/reg.json #{bin}/sweep-pkg env list --json")
   end
 end
