@@ -1,11 +1,20 @@
 ---
 name: sweep-pkg
-description: Read-only developer space, memory, and package diagnostics using the `sweep-pkg` CLI (v0.2.0). Covers installed packages (Homebrew, npm, pip, RubyGems, Cargo, uv Tools), dependency graph export (`graph`), one-shot memory snapshots (`memory`), Git worktree safety audits (`worktrees`), build artifact scanning (`artifacts`), package and AI Agent cache analysis (`caches`), semantic disk trees (`disk`), unified reclaim reports (`reclaim`), and before/after snapshot diffs.
+description: Developer space diagnostics, environment registration, link repair, guarded package operations, and cross-provider manifest sync using sweep-pkg v0.3.0. Covers installed packages (Homebrew, npm, pip, RubyGems, Cargo, uv Tools), dependency graph export (`graph`), one-shot memory snapshots (`memory`), Git worktree safety audits (`worktrees`), build artifact scanning (`artifacts`), package and AI Agent cache analysis (`caches`), semantic disk trees (`disk`), unified reclaim reports (`reclaim`), and before/after snapshot diffs.
 ---
 
-# SweepPkg Agent Skill (`sweep-pkg` v0.2.0)
+# SweepPkg Agent Skill (`sweep-pkg` v0.3.0)
 
-`sweep-pkg` is a strictly **read-only** CLI (never installs, upgrades, uninstalls, or deletes files). Always pass `--json` when parsing results programmatically. Every JSON document uses `schemaVersion: 2`.
+Always pass `--json` when parsing results programmatically. Every JSON document uses `schemaVersion: 2`.
+
+## Package management and migration
+
+- Use `env add <path>` for a Python or Node environment or a workspace, and `env list --check --json` to verify it. Use `--no-registry` to ignore registrations.
+- Inspect `duplicates --json` for dependents, PATH resolution, size and recommended instance IDs. Use `--no-size` when disk usage is unnecessary.
+- Use `link check --scope <dir>` to inspect shadowing and broken links. Preview `link repair`, `link switch <formula>`, or `link relink --from <old> --to <new> --scope <dir>`.
+- Preview native changes with `ops install <name> --provider <id>`, `ops upgrade`, `ops uninstall`, or `ops autoremove`. Review the plan before executing it with `--apply`. Add `--force` only when the caller authorizes overriding the reported guard.
+- Use `manifest export packages.json` to save explicitly installed packages and registered environments. Use `--include-all` for the complete inventory. On the destination, run `manifest check packages.json --json`, then `manifest sync packages.json --json` for the dry-run plan. Restore missing environments and register them if discovery needs their paths.
+- Sync installs missing packages. Add `--upgrade-mismatch` to upgrade differing versions and `--pin-versions` to pin missing pip, npm, Cargo and gem installs. After authorized `--apply`, inspect receipt status, before/after snapshots and diff. An incomplete or blocked receipt exits 1. Recheck the manifest to verify the destination.
 
 ## Canonical Provider IDs
 

@@ -19,10 +19,14 @@ SweepPkg 是对 [SwiftSweep](https://github.com/JadeSnow7/SwiftSweep) 的一次�
 | [spec/snapshot-diff.md](spec/snapshot-diff.md) | 快照比较规则：多环境比较、依赖变化、v1 兼容 | 已实现（M2） |
 | [spec/providers.md](spec/providers.md) | 扫描适配器协议、7 个适配器、多环境发现与工具查找规则 | 已实现（M1） |
 | [spec/analysis.md](spec/analysis.md) | M2 分析规格：依赖图、重复安装、失效路径、磁盘占用 | 已实现（M2） |
+| [spec/v0.2.0.md](spec/v0.2.0.md) | v0.2.0 规格：星图、内存快照、Worktree、编译产物、缓存、语义磁盘树、可回收体检 | 已实现（v0.2.0） |
+| [spec/v0.3.0.md](spec/v0.3.0.md) | v0.3.0 规格：环境登记簿、链接诊断与重链接、重复包治理、`ops` 受控写操作、跨生态清单复现 | 已实现（v0.3.0） |
 | [acceptance/m0.md](acceptance/m0.md) | M0 真机验收记录 | 已完成 |
 | [acceptance/m1.md](acceptance/m1.md) | M1 真机与双平台 CI 验收记录 | 已完成 |
 | [acceptance/m2.md](acceptance/m2.md) | M2 真机与双平台 CI 验收记录 | 已完成 |
 | [acceptance/m3.md](acceptance/m3.md) | M3 体验打磨与 `v0.1.0` 发布验收记录 | 已完成 |
+| [acceptance/v0.2.0.md](acceptance/v0.2.0.md) | v0.2.0 真机与双平台 CI 验收记录 | 已完成 |
+| [acceptance/v0.3.0.md](acceptance/v0.3.0.md) | v0.3.0 真机与双平台验收记录 | 已完成 |
 | [acceptance/agent-eval.md](acceptance/agent-eval.md) | 多 Agent（Antigravity / Codex / Claude）零提示盲测报告 | 已完成 |
 | [decisions/](decisions/) | ADR（Architecture Decision Record，架构决策记录），每个重大决定一份 | — |
 | [notes/](notes/) | 讨论纪要存档 | — |

@@ -2,7 +2,7 @@
 
 - 状态：已确认
 - 最后更新：2026-12-11
-- 当前阶段：**`v0.2.0`（开发空间深度分析、内存快照与 UI 数据底座）已完成并发布；下一阶段 M4（Atomium 集成）**
+- 当前阶段：**`v0.3.0`（主动包管理、重复包治理、环境登记与重链接引擎）已完成开发与双平台验收；待提交/发布，下一阶段 M4（Atomium 集成）**
 
 ## 一句话目标
 
@@ -16,7 +16,8 @@ flowchart LR
   M1 --> M2["M2 · 第 4 周<br/>依赖 / 重复安装 / 磁盘占用"]
   M2 --> M3["M3 · 第 5 周<br/>体验打磨 + v0.1.0/v0.1.1 发布"]
   M3 --> V020["v0.2.0 · 开发空间深度分析<br/>星图/内存/Worktree/语义磁盘"]
-  V020 --> M4["M4 · Atomium 集成"]
+  V020 --> V030["v0.3.0 · 主动包管理与链接引擎<br/>登记簿/重链接/安全闸门/清单复现"]
+  V030 --> M4["M4 · Atomium 集成"]
 ```
 
 | 阶段 | 建议时间 | 目标 | 状态 |
@@ -26,7 +27,8 @@ flowchart LR
 | M2 | 第 4 周 | 分析重复安装、依赖关系、失效路径和磁盘占用 | 已完成（见 [acceptance/m2.md](acceptance/m2.md)） |
 | M3 | 第 5 周 | 完善终端体验和文档，发布 v0.1.0 / v0.1.1，提供 Homebrew Tap 与官方 Skill | 已完成（见 [acceptance/m3.md](acceptance/m3.md)） |
 | v0.2.0 | 第 6 周 | 预埋依赖星图与语义磁盘分块树数据底座；新增内存快照、Git/Worktree、编译产物、包/AI 缓存与一站式可回收体检 | 已完成（见 [acceptance/v0.2.0.md](acceptance/v0.2.0.md)、[ADR 0007](decisions/0007-v020-dev-space-and-ui-foundation.md)） |
-| M4 | 第 7 周 | Atomium 在 Agent 任务前后调用快照与空间体检，生成依赖与空间变更报告 | 未开始 |
+| v0.3.0 | 第 7 周 | 读写严格分层：新增环境登记簿、链接诊断与原子重链接、重复包白盒治理、带安全闸门与自动快照审计的 `ops` 写操作、以及跨生态 `manifest` 清单复现 | 已完成（见 [acceptance/v0.3.0.md](acceptance/v0.3.0.md)、[spec/v0.3.0.md](spec/v0.3.0.md)、[ADR 0008](decisions/0008-v030-active-management-and-links.md)） |
+| M4 | 第 8 周 | Atomium 在 Agent 任务前后调用快照与空间体检，生成依赖与空间变更报告 | 未开始 |
 
 时间是建议值。每个阶段以"完成标准"全部满足为准，进度取决于实机验收和扫描质量。
 
@@ -200,3 +202,8 @@ M0 相关的 5 项决定（D1–D4、D6）已确认并记入 [ADR 0003](decision
 | D19 | v0.2.0 命令布局 | 新增 7 个平级只读命令：`graph`、`memory`、`worktrees`、`artifacts`、`caches`、`disk`、`reclaim` | 与现有平级分析命令一致，便于 Agent 按需低流量调用 | 顶层命令增至 16 个 | 已确认（ADR 0007） |
 | D20 | v0.2.0 JSON 版本策略 | 保持 `schemaVersion: 2`，新增命令使用独立 `kind`，坚持只读 + `suggestedCommand` | 零破坏兼容 `v0.1.x` 与 Atomium 集成 | 写操作延后独立规划 | 已确认（ADR 0007） |
 | D21 | 跨平台单次内存快照 | macOS 用 `host_statistics64` + `sysctlbyname`，Linux 读 `/proc/meminfo`，Top 进程用只读 `ps` | 零外部依赖、单次调用无常驻开销、双平台可测试 | 暂不做持续采样曲线 | 已确认（ADR 0007） |
+| D22 | v0.3.0 包写操作命令命名 | 分组子命令 `sweep-pkg ops <install\|upgrade\|uninstall\|autoremove>` | 避免 `sweep-pkg pkg` 叠词，清晰分隔只读与写操作边界，便于未来扩展写操作 | 比平级动词多输入 4 字符 | 已确认（ADR 0008） |
+| D23 | 本地配置与自动审计快照路径 | 遵循 XDG：登记簿 `~/.config/sweep-pkg/registry.json`，审计快照 `~/.local/state/sweep-pkg/audit/`（环境变量可覆盖，保留 30 次） | 配置与运行状态分离，不污染 `$HOME`，测试 100% 隔离 | 文件位于两个标准目录 | 已确认（ADR 0008） |
+| D24 | 写操作确认与安全闸门规则 | 非交互三道保险：默认 Dry-Run 并醒目提示需手动加 `--apply`；`blocked` 项必须显式 `--force` 放行 | 兼容 AI Agent 自动化不阻塞 stdin，同时防止误删 | 需手动附加 `--apply` 二次运行 | 已确认（ADR 0008） |
+| D25 | 已登记环境/工作区融合边界 | 默认自动融入对应只读命令，提供 `--no-registry` 关闭；`--only-env-path` / `--current-env-only` 保持严格隔离；Core 层纯显式传参 | 登记一次全局可见，同时保持 Core 确定性与单测隔离 | 隔离测试需加开关或覆写环境变量 | 已确认（ADR 0008） |
+| D26 | `manifest` 导出与复现策略 | 默认仅导出显式安装核心包与便携路径（`--include-all` 导全量）；`sync` 默认只补装缺失项并装最新兼容版（支持 `--upgrade-mismatch` / `--pin-versions`） | 清单精简可跨机移植，避免传递依赖冲突 | 默认不强锁每个小版本号 | 已确认（ADR 0008） |

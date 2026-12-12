@@ -1,8 +1,8 @@
 # SweepPkg
 
-SweepPkg 是面向开发者和 AI Agent 的只读命令行工具，提供**多环境包盘点与依赖图、单次内存快照、Git Worktree 安全审计、编译产物与包/AI 缓存分析，以及语义磁盘树与一站式可回收空间体检**。
+SweepPkg 是面向开发者和 AI Agent 的包管理与开发空间诊断工具，提供**多环境包盘点与依赖图、单次内存快照、Git Worktree 安全审计、编译产物与包/AI 缓存分析，以及语义磁盘树与一站式可回收空间体检**。
 
-## 安装 v0.2.0
+## 安装
 
 通过 Homebrew Tap（第三方软件源）安装预编译版本，支持 macOS arm64 和 Linux x86_64，并自动安装 zsh、bash、fish 补全脚本。
 
@@ -69,6 +69,22 @@ sweep-pkg reclaim --root ~/workspace --top 20
 
 依赖分析支持 Homebrew Formula、pip、npm 和 RubyGems，在同一包管理器的同一环境内解析依赖。删除影响基于已采集的依赖信息。
 
+## v0.3.0 环境登记与清单迁移
+
+在源机器登记 Python 虚拟环境后导出清单。在目标机器准备相应环境，再核对差异并预览补装命令。清单中的 `~/` 按目标用户的主目录展开。
+
+```sh
+sweep-pkg env add ~/projects/my-project/.venv
+sweep-pkg manifest export packages.json
+sweep-pkg manifest check packages.json
+sweep-pkg manifest sync packages.json
+sweep-pkg manifest sync packages.json --apply
+```
+
+默认导出显式安装的包，pip 只包含已登记环境中的顶层包。`--include-all` 导出所选生态的全部扫描结果。`sync` 默认补装缺失项。`--upgrade-mismatch` 追加版本不一致项的升级步骤，`--pin-versions` 让 pip、npm、Cargo 和 RubyGems 按清单版本补装。Homebrew 按名称安装。
+
+`ops`、链接修复和 `manifest sync` 默认演练。查看计划和拦截原因后，用 `--apply` 执行。需要覆盖可执行步骤的拦截时再加 `--force`。缺失环境须先恢复并使其能被本机发现。包操作和清单同步默认保存执行前后快照及回执，可用 `SWEEP_PKG_STATE_DIR` 指定状态目录。登记簿可用 `SWEEP_PKG_REGISTRY_PATH` 指定，`--no-registry` 可忽略登记簿。
+
 ## 命令
 
 | 命令 | 作用 |
@@ -79,7 +95,11 @@ sweep-pkg reclaim --root ~/workspace --top 20
 | `sweep-pkg snapshot save <文件>` | 保存 v2 JSON 快照（默认含轻量依赖），支持 `--json` 输出保存摘要 |
 | `sweep-pkg snapshot diff <旧快照> <新快照>` | 比较包、版本和可比较的依赖变化，兼容 v1 与 v2 快照 |
 | `sweep-pkg deps [包名]` | 查看直接依赖、传递依赖与删除影响。省略包名或使用 `--leaves` 可列出无人依赖的包 |
-| `sweep-pkg duplicates` | 查找跨环境、跨包管理器或同一环境内多版本的重复安装 |
+| `sweep-pkg duplicates` | 根据依赖方数量、命令搜索路径及磁盘占用给出保留与移除建议。`--no-size` 跳过体积统计 |
+| `sweep-pkg env add/list/remove/prune` | 登记、检查和移除 Python、Node 或工作区路径，预览并清理失效登记 |
+| `sweep-pkg link check/repair/switch/relink` | 检查命令遮蔽与断链，修复链接、切换 Homebrew 公式或改写迁移后的链接目标 |
+| `sweep-pkg ops install/upgrade/uninstall/autoremove` | 预览并执行原生包管理命令，检查受影响的依赖方和运行环境 |
+| `sweep-pkg manifest export/check/sync` | 导出便携清单、核对环境与版本、补装缺失包 |
 | `sweep-pkg doctor` | 检查失效的安装路径、工具路径和符号链接 |
 | `sweep-pkg size [包名]` | 统计包自身、独占与共享依赖空间，支持单包查询与 `--sort`，全局对硬链接去重 |
 | `sweep-pkg graph` | 导出依赖星图结构（节点、边、环境星团、跨生态运行时关联，以及 `--diff` 快照变更标注） |

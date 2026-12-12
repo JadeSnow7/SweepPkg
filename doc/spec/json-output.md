@@ -30,7 +30,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | `schemaVersion` | 结构版本号，整数（当前为 `2`） |
-| `kind` | 文档类型：`providers`、`list`、`list_summary`、`search`、`snapshot`、`snapshot_saved`、`diff`、`deps`、`duplicates`、`doctor`、`size`（分析类文档详见 [analysis.md](analysis.md)）、`graph`、`memory`、`worktrees`、`artifacts`、`caches`、`disk`、`reclaim`（开发空间与 UI 数据底座文档详见 [v0.2.0.md](v0.2.0.md)） |
+| `kind` | 文档类型：`providers`、`list`、`list_summary`、`search`、`snapshot`、`snapshot_saved`、`diff`、`deps`、`duplicates`、`doctor`、`size`（分析类文档详见 [analysis.md](analysis.md)）、`graph`、`memory`、`worktrees`、`artifacts`、`caches`、`disk`、`reclaim`（开发空间与 UI 数据底座文档详见 [v0.2.0.md](v0.2.0.md)）、`env_list`、`env_mutation`、`link_check`、`operation_plan`、`operation_receipt`、`manifest`、`manifest_exported`、`manifest_check`（`v0.3.0` 新增文档详见 [v0.3.0.md](v0.3.0.md)） |
 | `generatedAt` | 生成时间 |
 | `tool` | 生成它的程序名和版本 |
 
@@ -238,9 +238,23 @@
 - 新增 4 类分析文档：`kind` 为 `deps`、`duplicates`、`doctor`、`size`（结构见 [analysis.md](analysis.md)）。
 - v0.1.1 新增轻量 Agent 摘要文档：`list --summary --json`（`kind: "list_summary"`）与 `snapshot save --json`（`kind: "snapshot_saved"`）；`DepsMatchRecord` 追加 `directDependentCount`、`transitiveDependentCount`；`SizeDocument` 追加可选 `query`、`sortBy`；v1→v2 `not_in_scope` 补充 `detail` 解释。
 
+### v2 追加可选字段（v0.3.0，不升版本）
+- `duplicates` 的 `DuplicateInstance` 追加可选 `ownBytes`、`exclusiveBytes`、`inDegree`、`installedOnRequest`、`pathHit`，`DuplicateGroup` 追加可选 `recommendation` 与文档级可选 `warnings`。
+- 新增 `env_list`、`env_mutation`、`link_check`、`operation_plan`、`operation_receipt`、`manifest`、`manifest_exported`、`manifest_check`（详见 [v0.3.0.md](v0.3.0.md)）。
+
 ## 版本规则
 
 - **加字段**：`schemaVersion` 不变。读取方必须忽略不认识的字段。
 - **改名、删字段、改变字段含义或取值范围**：`schemaVersion` 加 1，并在本文件记录变化。
 - `snapshot diff` 读到高于自身支持的 `schemaVersion`（当前 > 2）时，以退出码 1 报错；读到低版本（v1）时，按旧版兼容规则读取。
 - 文本输出不承诺格式稳定，脚本和 Agent 应使用 `--json`。
+
+### 清单文件与命令输出
+
+`manifest export <file> --json` 把 `manifest` 写入目标文件，标准输出为 `manifest_exported`，含 `file`、`selectionMode`、`environmentCount`、`packageCount` 和 `warnings`。
+文件中的 `environments[]` 按环境类型和路径排序。`packages[]` 按生态、环境路径、包名和版本排序。绑定环境的包带有 `environmentPath`，主目录下的路径使用 `~/`。
+
+`manifest check <file> --json` 返回 `manifest_check`，含环境存在性、逐包状态与嵌套的 `plan`。`summary.missingEnvironments` 统计缺失环境，`summary.missing` 统计可核对环境中缺失的包。
+包状态 `items[].status` 可取 `satisfied`、`missing`、`version_mismatch`、`missing_environment`。`items[].version` 是清单要求的版本，`installedVersions` 列出本机匹配环境中已安装的版本。
+
+`manifest sync <file> --json` 默认返回 `operation_plan`，传入 `--apply` 返回 `operation_receipt`。
