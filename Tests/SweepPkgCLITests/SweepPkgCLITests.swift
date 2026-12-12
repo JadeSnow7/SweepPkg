@@ -318,6 +318,21 @@ final class SweepPkgCLITests: XCTestCase {
         let active = cli.directory.appendingPathComponent("python3")
         XCTAssertEqual(try environments(["--current-env-only"]), [active.resolvingSymlinksInPath().path])
 
+        let registered = try makeVenv("registered/.venv", package: "registered-package")
+        XCTAssertEqual(try cli.run(["env", "add", "registered"]).status, 0)
+        XCTAssertTrue(try environments([]).contains(registered))
+        XCTAssertFalse(try environments(["--no-registry"]).contains(registered))
+        XCTAssertEqual(try environments(["--only-env-path", "--env-path", "extra/.venv"]), [explicit])
+        XCTAssertEqual(try environments(["--current-env-only"]), [active.resolvingSymlinksInPath().path])
+        func doctorCount(_ flags: [String]) throws -> Int {
+            let result = try cli.run(["doctor", "--provider", "pip", "--json"] + flags)
+            XCTAssertEqual(result.status, 0)
+            XCTAssertTrue(result.stderr.contains("fixture error"))
+            let document = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])
+            return try XCTUnwrap((document["summary"] as? [String: Any])?["checkedEnvironments"] as? Int)
+        }
+        XCTAssertEqual(try doctorCount([]), try doctorCount(["--no-registry"]) + 1)
+
         let result = try cli.run(["snapshot", "save", "current.json", "--provider", "pip", "--current-env-only"])
         XCTAssertEqual(result.status, 0, result.stderr)
         let snapshot = try SnapshotStore.load(from: cli.directory.appendingPathComponent("current.json"))

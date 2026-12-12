@@ -57,7 +57,21 @@ struct DiskFootprint: Sendable {
 
 // Foundation omits AppleDouble (._*) entries on macOS. Git audits and physical byte counts need them.
 func directoryNames(at path: String) throws -> [String] {
-    guard let directory = opendir(path) else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    try readDirectoryNames(owning: open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC))
+}
+
+func directoryNames(descriptor: Int32) throws -> [String] {
+    // fdopendir owns its descriptor; keep the caller's descriptor for openat traversal.
+    return try readDirectoryNames(owning: dup(descriptor))
+}
+
+private func readDirectoryNames(owning fd: Int32) throws -> [String] {
+    guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    guard let directory = fdopendir(fd) else {
+        let error = NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        close(fd)
+        throw error
+    }
     defer { closedir(directory) }
     var names = [String]()
     while true {

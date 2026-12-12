@@ -51,7 +51,7 @@ struct CacheCatalog {
         add(.packageCache, "npm Cache", "npm", ".npm/_cacache", "npm cache clean --force")
         add(.packageCache, "pnpm Store", "pnpm", mac ? "Library/pnpm/store" : ".local/share/pnpm/store", "pnpm store prune")
         add(.packageCache, "Yarn Cache", "yarn", caches + (mac ? "Yarn" : "yarn"), "yarn cache clean")
-        add(.packageCache, "pip Cache", "pip", caches + "pip", "pip cache purge")
+        add(.packageCache, "pip Cache", "pip", caches + "pip", "python3 -m pip cache purge")
         add(.packageCache, "uv Cache", "uv", ".cache/uv", "uv cache clean")
         add(.packageCache, "Cargo Registry Cache", "cargo", ".cargo/registry/cache")
         add(.packageCache, "Cargo Registry Src", "cargo", ".cargo/registry/src")

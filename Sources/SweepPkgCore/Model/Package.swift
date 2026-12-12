@@ -5,6 +5,7 @@ public struct Package: Identifiable, Hashable, Sendable {
     public let version: String
     public let providerID: String
     public let installPath: String?
+    var isDefaultGem = false
     public let size: Int64?
     public let environmentId: String?
     public let environmentLabel: String?

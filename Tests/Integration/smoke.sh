@@ -15,6 +15,8 @@ esac
 
 TMP=$(mktemp -d)
 trap 'rm -rf -- "$TMP"' EXIT
+export SWEEP_PKG_REGISTRY_PATH="$TMP/registry.json"
+export SWEEP_PKG_STATE_DIR="$TMP/state"
 
 # Keep installed software and user caches out of the release-binary checks.
 workspace="$TMP/workspace"
@@ -29,7 +31,7 @@ git init -q "$workspace"
 cat >"$fixture_bin/provider" <<'SH'
 #!/bin/sh
 case "${0##*/} $*" in
-    'cargo install --list') echo 'smoke-tool v1.0.0:' ;;
+    'cargo install --list') if [ ! -f "$HOME/cargo-missing" ]; then echo 'smoke-tool v1.0.0:'; fi ;;
     'npm ls -g --depth=0 --json') echo '{"dependencies":{}}' ;;
     'python3 -m pip list --format=json --verbose') echo '[]' ;;
     'brew --prefix'|'gem env gemdir'|'npm root -g') echo "$HOME" ;;
@@ -154,6 +156,24 @@ elif kind == "reclaim":
     items = document["items"]
     assert [i["source"] for i in items] == ["cache", "artifact"], path
     assert document["summary"]["totalBytes"] == sum(i["sizeBytes"] for i in items), path
+elif kind == "env_mutation":
+    assert document["status"] == "added", path
+elif kind == "env_list":
+    assert document["checked"] and [e["valid"] for e in document["entries"]] == [True], path
+elif kind == "link_check":
+    assert any(link["path"].endswith("/smoke-link") for link in document["brokenSymlinks"]), path
+elif kind == "operation_plan":
+    command, count = options
+    assert document["dryRun"] and document["command"] == command, path
+    assert document["summary"]["totalSteps"] == int(count), path
+elif kind == "manifest_exported":
+    assert document["selectionMode"] == "explicit" and document["packageCount"] == 1, path
+elif kind == "manifest":
+    assert [p["name"] for p in document["packages"]] == ["smoke-tool"], path
+elif kind == "manifest_check":
+    missing = int(options[0])
+    assert document["summary"]["satisfied"] == 1 - missing and document["summary"]["missing"] == missing, path
+    assert len(document["plan"]["steps"]) == missing, path
 elif kind == "diff":
     for field in ("before", "after", "summary"):
         assert isinstance(document[field], dict), path
@@ -163,7 +183,7 @@ PY
 }
 
 expect_exit 0 --version >"$TMP/version"
-[[ "$(<"$TMP/version")" == "0.2.0" ]]
+[[ "$(<"$TMP/version")" == "0.3.0" ]]
 expect_exit 0 --help >/dev/null
 TERM=xterm-256color NO_COLOR= expect_exit 0 providers | check_no_ansi
 TERM=xterm-256color NO_COLOR= expect_exit 0 list --current-env-only | check_no_ansi
@@ -270,5 +290,34 @@ check_command artifacts --root "$workspace"
 check_command caches
 check_command disk "$workspace"
 check_command reclaim --root "$workspace" --no-ai-roots --no-packages
+
+expect_exit 0 env add "$workspace" --kind workspace --json >"$TMP/added.json"
+check_json env_mutation "$TMP/added.json"
+expect_exit 0 env list --check --json >"$TMP/env.json"
+check_json env_list "$TMP/env.json"
+
+mkdir -p "$TMP/links" "$TMP/new"
+touch "$TMP/new/tool"
+ln -s "$TMP/old/tool" "$TMP/links/smoke-link"
+expect_exit 0 link check --scope "$TMP/links" --json >"$TMP/links.json"
+check_json link_check "$TMP/links.json"
+expect_exit 0 link relink --from "$TMP/old" --to "$TMP/new" --scope "$TMP/links" --json >"$TMP/relink.json"
+check_json operation_plan "$TMP/relink.json" "link relink" 1
+[[ "$(readlink "$TMP/links/smoke-link")" == "$TMP/old/tool" ]]
+
+expect_exit 0 ops install smoke-tool --provider cargo --json >"$TMP/ops.json"
+check_json operation_plan "$TMP/ops.json" "ops install" 1
+expect_exit 0 manifest export "$TMP/manifest.json" --provider cargo --json >"$TMP/export.json"
+check_json manifest_exported "$TMP/export.json"
+check_json manifest "$TMP/manifest.json"
+expect_exit 0 manifest check "$TMP/manifest.json" --json >"$TMP/check.json"
+check_json manifest_check "$TMP/check.json" 0
+touch "$home_dir/cargo-missing"
+expect_exit 0 manifest check "$TMP/manifest.json" --json >"$TMP/check.json"
+check_json manifest_check "$TMP/check.json" 1
+expect_exit 0 manifest sync "$TMP/manifest.json" --json >"$TMP/sync.json"
+check_json operation_plan "$TMP/sync.json" "manifest sync" 1
+expect_exit 0 manifest sync "$TMP/manifest.json" | grep -F 'Re-run with --apply' >/dev/null
+[[ ! -e "$SWEEP_PKG_STATE_DIR" ]]
 
 printf 'SweepPkg smoke checks passed.\n'

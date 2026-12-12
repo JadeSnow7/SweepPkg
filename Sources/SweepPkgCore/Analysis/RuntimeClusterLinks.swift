@@ -1,12 +1,13 @@
 import Foundation
 
 enum RuntimeClusterLinks {
-    static func resolve(results: [PackageScanResult], nodes: [GraphNode]) -> [String: String] {
+    static func resolve(results: [PackageScanResult], nodes: [DependencyNode]) -> [String: String] {
         var formulas = [String: [(root: String, node: String)]]()
-        for node in nodes where node.provider == "homebrew_formula" {
+        for node in nodes where node.providerID == "homebrew_formula" {
             let name = node.name.split(separator: "/").last?.split(separator: "@").first
-            guard name == "python" || name == "node", let path = node.installPath, let root = canonicalPath(path) else { continue }
-            formulas[name == "python" ? "pip" : "npm", default: []].append((root, node.id))
+            guard let name, name.hasPrefix("python") || name.hasPrefix("node"),
+                  let path = node.installPath, let root = canonicalPath(path) else { continue }
+            formulas[name.hasPrefix("python") ? "pip" : "npm", default: []].append((root, node.id))
         }
         var links = [String: String]()
         for result in results {
@@ -18,6 +19,7 @@ enum RuntimeClusterLinks {
                     paths.append(bin.appendingPathComponent("node").path)
                 } else if let root = env.rootPath, let home = pythonHome(root: root) {
                     paths.append(home)
+                    paths.append(home + "/python3")
                 }
                 for path in paths {
                     guard let resolved = canonicalPath(path),

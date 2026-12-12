@@ -140,16 +140,18 @@ struct ProviderCommand: Sendable {
                     providerID: id, name: entry.name, version: entry.version,
                     normalizedPath: normalizer.normalize(installPath ?? found.rootPath), arch: found.arch
                 )
-                return Package(
+                var package = Package(
                     name: entry.name, version: entry.version, providerID: id, installPath: installPath,
                     environmentId: found.id, environmentLabel: found.label,
                     fingerprint: identity.instanceFingerprint, instanceId: identity.canonicalKey
                 )
+                package.isDefaultGem = entry.isDefaultGem
+                return package
             }.sorted(by: Self.packageOrder)
             results.append(EnvironmentScanResult(
                 id: found.id, label: found.label, kind: found.kind, executablePath: found.executablePath,
                 rootPath: found.rootPath, status: scan.status, packages: packages,
-                scanDuration: ProcessInfo.processInfo.systemUptime - envStart, warning: scan.warning, isComplete: scan.complete
+                scanDuration: ProcessInfo.processInfo.systemUptime - envStart, warning: scan.warning, isComplete: scan.complete, isActive: found.isActive
             ))
         }
 

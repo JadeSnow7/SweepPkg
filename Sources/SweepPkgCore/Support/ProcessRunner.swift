@@ -43,6 +43,7 @@ public struct ProcessRunnerConfig: Sendable {
     public let timeout: TimeInterval
 
     public static let packageFinder = Self(maxOutputSize: 10 * 1024 * 1024, timeout: 60)
+    public static let operation = Self(maxOutputSize: 10 * 1024 * 1024, timeout: 300)
     public static let production = Self(maxOutputSize: 10 * 1024 * 1024, timeout: 30)
     public static let testing = Self(maxOutputSize: 256 * 1024, timeout: 5)
 

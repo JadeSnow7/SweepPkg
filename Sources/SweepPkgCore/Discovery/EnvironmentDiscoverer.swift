@@ -119,7 +119,7 @@ private func description(
     return (.custom, "custom (\(name))")
 }
 
-private func isVersionedPython(_ name: String) -> Bool {
+func isVersionedPython(_ name: String) -> Bool {
     let minor = name.dropFirst("python3.".count)
     return name.hasPrefix("python3.") && !minor.isEmpty && minor.utf8.allSatisfy { (48...57).contains($0) }
 }

@@ -2,6 +2,30 @@ import Foundation
 import SweepPkgCore
 
 enum TextFormatter {
+    static func envList(_ document: EnvListDocument, style: TerminalStyle) -> String {
+        guard !document.entries.isEmpty else { return "No matching registrations." }
+        let columns = ["ID", "KIND", "LABEL", "PATH"] + (document.checked ? ["CHECK"] : [])
+        return table([columns.map(style.bold)] + document.entries.map { row in
+            let entry = row.entry
+            return [entry.id, entry.kind.rawValue, entry.label, entry.path] + (document.checked ? [row.reason ?? "valid"] : [])
+        })
+    }
+
+    static func envMutation(_ document: EnvMutationDocument) -> String {
+        if document.action == "prune" && document.affectedEntries.isEmpty {
+            return "No invalid entries found."
+        }
+        var lines = [document.dryRun ? "Would prune \(document.affectedEntries.count) invalid entries." : document.status.capitalized]
+        lines += document.affectedEntries.map { row in
+            let entry = row.entry
+            return "\(entry.id)  \(entry.label)  \(entry.path)" + (row.reason.map { "  " + $0 } ?? "")
+        }
+        if document.dryRun {
+            lines.append("Dry-run only — no changes were made. Re-run with --apply to execute this plan.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     static func providers(_ providers: [ProviderAvailability], style: TerminalStyle = TerminalStyle(enabled: false)) -> String {
         table([["ID", "NAME", "AVAILABLE", "EXECUTABLE"].map(style.bold)] + providers.map {
             [$0.id, $0.displayName, $0.available ? style.green("yes") : style.dim("no"), $0.executablePath ?? "-"]
@@ -112,13 +136,20 @@ enum TextFormatter {
 
     static func duplicates(_ document: DuplicatesDocument, style: TerminalStyle = TerminalStyle(enabled: false)) -> String {
         guard !document.groups.isEmpty else { return "No duplicate packages found." }
-        return document.groups.map { group in
+        let sections = document.groups.map { group in
             let rows = group.instances.map {
-                [$0.provider, $0.environmentLabel ?? $0.environment ?? "-", $0.version, $0.installPath ?? "-"]
+                [$0.provider, $0.environmentLabel ?? $0.environment ?? "-", $0.version, $0.installPath ?? "-",
+                 bytes($0.ownBytes), bytes($0.exclusiveBytes), $0.inDegree.map(String.init) ?? "-", $0.pathHit?.rawValue ?? "-"]
             }
-            return "\(group.normalizedName)  \(group.kind.rawValue)  \(group.reason.rawValue)\n"
-                + table([["PROVIDER", "ENVIRONMENT", "VERSION", "INSTALL PATH"].map(style.bold)] + rows)
-        }.joined(separator: "\n\n")
+            var lines = ["\(group.normalizedName)  \(group.kind.rawValue)  \(group.reason.rawValue)",
+                         table([["PROVIDER", "ENVIRONMENT", "VERSION", "INSTALL PATH", "OWN", "EXCLUSIVE", "DEPENDENTS", "PATH"].map(style.bold)] + rows)]
+            if let advice = group.recommendation {
+                lines.append("\(advice.action.rawValue) · estimated reclaim \(bytes(advice.reclaimableBytes))")
+                lines += advice.reasons + advice.suggestedCommands
+            }
+            return lines.joined(separator: "\n")
+        }
+        return (sections + (document.warnings ?? []).map { "Warning: " + $0 }).joined(separator: "\n\n")
     }
 
     static func doctor(_ document: DoctorDocument, style: TerminalStyle = TerminalStyle(enabled: false)) -> String {
@@ -317,5 +348,87 @@ extension TextFormatter {
             if let command = item.suggestedCommand { lines.append("  " + command) }
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+extension TextFormatter {
+    static func linkCheck(_ report: LinkCheckDocument) -> String {
+        let summary = report.summary
+        var lines = ["\(summary.shadowingCount) shadowed commands · \(summary.unlinkedFormulaCount) unlinked formulae · \(summary.brokenSymlinkCount) broken symlinks"]
+        for issue in report.shadowing {
+            lines.append("\(issue.command)  active: \(issue.active.path) (\(issue.active.ecosystem))")
+            lines += issue.shadowed.map { "  shadowed: \($0.path) (\($0.ecosystem))" }
+        }
+        lines += report.unlinkedFormulae.map { "Unlinked formula: \($0.name)" }
+        lines += report.brokenSymlinks.map { "Broken symlink (\($0.source)): \($0.path) → \($0.rawTarget)" }
+        lines += report.warnings.map { "Warning: " + $0 }
+        return lines.joined(separator: "\n")
+    }
+
+    static func operationPlan(_ plan: OperationPlanDocument) -> String {
+        var lines = ["\(plan.command) · \(plan.steps.count) planned steps"]
+        for step in plan.steps {
+            let action: String
+            if let executable = step.executable {
+                action = ([executable] + (step.arguments ?? [])).joined(separator: " ")
+            } else {
+                action = "\(step.action) \(step.target)  " + (step.arguments ?? []).joined(separator: " → ")
+            }
+            lines.append("[\(step.safety.rawValue)] \(action)  \(step.reasons.joined(separator: ". "))")
+            lines += affected(step)
+        }
+        if plan.summary.estimatedReclaimBytes > 0 { lines.append("Estimated reclaim: " + bytes(plan.summary.estimatedReclaimBytes)) }
+        lines += plan.warnings.map { "Warning: " + $0 }
+        if plan.steps.isEmpty { lines.append("Nothing needs changing.") }
+        if plan.steps.isEmpty && !plan.command.hasPrefix("ops ") && plan.command != "manifest sync" { return lines.joined(separator: "\n") }
+        if plan.summary.blockedSteps > 0 {
+            lines.append("Dry-run only — no changes were made. Re-run with --apply to execute safe/caution steps, or add --force to override blocked steps.")
+        } else {
+            lines.append("Dry-run only — no changes were made. Re-run with --apply to execute this plan.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func operationReceipt(_ receipt: OperationReceiptDocument) -> String {
+        var lines = ["\(receipt.command) · \(receipt.status.rawValue)"]
+        for (step, result) in zip(receipt.steps, receipt.results) {
+            lines.append("[\(result.status.rawValue)] \(step.action) \(step.target)")
+            if receipt.command.hasPrefix("ops "), result.status != .blocked { lines += step.reasons }
+            lines += affected(step)
+            if let stdout = result.stdoutSummary { lines.append("  " + stdout) }
+            if let stderr = result.stderrSummary { lines.append("  " + stderr) }
+        }
+        if let audit = receipt.audit {
+            let diff = audit.diffSummary
+            lines.append("Audit: \(audit.auditDir) · \(diff.added) added, \(diff.removed) removed, \(diff.changed) changed, \(diff.incomparable) incomparable")
+        }
+        lines += receipt.warnings.map { "Warning: " + $0 }
+        return lines.joined(separator: "\n")
+    }
+    private static func affected(_ step: OperationStep) -> [String] {
+        (step.affectedDependents ?? []).map { "  Dependent: " + $0 }
+            + (step.affectedEnvironments ?? []).map { "  Environment: " + $0 }
+    }
+}
+
+extension TextFormatter {
+    static func manifestExport(_ report: ManifestExportedDocument) -> String {
+        (["Saved \(report.packageCount) packages and \(report.environmentCount) environments to \(report.file) (\(report.selectionMode.rawValue))."]
+            + report.warnings.map { "Warning: " + $0 }).joined(separator: "\n")
+    }
+
+    static func manifestCheck(_ report: ManifestCheckDocument) -> String {
+        let summary = report.summary
+        var lines = ["\(report.manifestFile) · \(summary.satisfied) satisfied, \(summary.missing) missing, \(summary.versionMismatch) version mismatch, \(summary.missingEnvironments) missing environments"]
+        for env in report.environments where env.status == .missing {
+            lines.append("[missing environment] \(env.path) · \(env.reason ?? env.label)")
+        }
+        for item in report.items where item.status != .satisfied {
+            var line = "[\(item.status.rawValue)] \(item.provider) \(item.name) \(item.version)"
+            if let path = item.environmentPath { line += " in " + path }
+            if !item.installedVersions.isEmpty { line += " (installed: " + item.installedVersions.joined(separator: ", ") + ")" }
+            lines.append(line)
+        }
+        return (lines + report.warnings.map { "Warning: " + $0 }).joined(separator: "\n")
     }
 }

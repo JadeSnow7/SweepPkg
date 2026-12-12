@@ -27,6 +27,8 @@ struct ProviderOptions: ParsableArguments {
     @Flag(name: .customLong("current-env-only"), help: "Scan only the active environment on PATH.")
     var currentEnvOnly = false
 
+    @Flag(help: "Ignore registered environments.") var noRegistry = false
+
     @Flag(help: "Exit with code 1 if any scanned provider or environment fails or returns incomplete results.")
     var strict = false
 
@@ -71,9 +73,16 @@ struct ProviderOptions: ParsableArguments {
                     + "Pass a virtual environment directory, project directory containing .venv/venv, or executable path.")
             }
         }
+        var paths = envPath
+        if !noRegistry && !onlyEnvPath && !currentEnvOnly {
+            var seen = Set(paths.map { URL(fileURLWithPath: $0).absoluteURL.standardized.path })
+            for entry in ScanRegistry.validEntries() where entry.kind != .workspace && seen.insert(entry.path).inserted {
+                paths.append(entry.path)
+            }
+        }
         return await scanner.scan(
             providerIDs: provider.isEmpty ? ids : provider,
-            options: ScanOptions(includeMultipleEnvironments: !currentEnvOnly, extraEnvironmentPaths: envPath,
+            options: ScanOptions(includeMultipleEnvironments: !currentEnvOnly, extraEnvironmentPaths: paths,
                                  onlyExplicitEnvironments: onlyEnvPath)
         )
     }

@@ -27,6 +27,7 @@ public struct EnvironmentScanResult: Sendable, Equatable {
     public let kind: EnvironmentKind
     public let executablePath: String
     public let rootPath: String?
+    public let isActive: Bool
     public let status: PackageScanResult.Status
     public let packages: [Package]
     public let scanDuration: TimeInterval
@@ -36,13 +37,14 @@ public struct EnvironmentScanResult: Sendable, Equatable {
     public init(
         id: String, label: String, kind: EnvironmentKind, executablePath: String, rootPath: String? = nil,
         status: PackageScanResult.Status, packages: [Package] = [], scanDuration: TimeInterval = 0,
-        warning: String? = nil, isComplete: Bool = true
+        warning: String? = nil, isComplete: Bool = true, isActive: Bool = false
     ) {
         self.id = id
         self.label = label
         self.kind = kind
         self.executablePath = executablePath
         self.rootPath = rootPath
+        self.isActive = isActive
         self.status = status
         self.packages = packages
         self.scanDuration = scanDuration

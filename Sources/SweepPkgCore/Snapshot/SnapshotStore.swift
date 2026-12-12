@@ -24,24 +24,29 @@ public enum SnapshotError: LocalizedError, Equatable, Sendable {
     }
 }
 
+// Create the temporary file exclusively in the destination directory so rename is atomic.
+func writeJSONAtomically(_ value: some Encodable, to url: URL) throws {
+    let temp = url.deletingLastPathComponent().appendingPathComponent(".sweep-pkg-\(UUID().uuidString).tmp")
+    let data = try SweepPkgJSON.encode(value)
+    let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, mode_t(0o600))
+    guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    do {
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try handle.write(contentsOf: data)
+        try handle.close()
+        guard rename(temp.path, url.path) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+    } catch {
+        try FileManager.default.removeItem(at: temp)
+        throw error
+    }
+}
+
 public enum SnapshotStore {
     public static func save(_ snapshot: SnapshotDocument, to url: URL) throws {
-        let temp = url.deletingLastPathComponent().appendingPathComponent(".sweep-pkg-\(UUID().uuidString).tmp")
         do {
-            let data = try SweepPkgJSON.encode(snapshot)
-            let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, mode_t(0o600))
-            guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
-            do {
-                let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-                try handle.write(contentsOf: data)
-                try handle.close()
-                guard rename(temp.path, url.path) == 0 else {
-                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-                }
-            } catch {
-                try FileManager.default.removeItem(at: temp)
-                throw error
-            }
+            try writeJSONAtomically(snapshot, to: url)
         } catch {
             throw SnapshotError.cannotWrite(file: url.path, detail: error.localizedDescription)
         }

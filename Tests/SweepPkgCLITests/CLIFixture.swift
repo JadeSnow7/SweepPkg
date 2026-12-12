@@ -55,7 +55,7 @@ final class CLIFixture {
             """)
     }
 
-    private func script(_ name: String, _ body: String) throws {
+    func script(_ name: String, _ body: String) throws {
         let url = directory.appendingPathComponent(name)
         let source = "#!/bin/sh\necho '\(name)' \"$@\" >> \"$SWEEP_TEST_CALLS\"\n" + body + "\n"
         try source.write(to: url, atomically: false, encoding: .utf8)
@@ -72,7 +72,9 @@ final class CLIFixture {
         process.executableURL = testBundle.deletingLastPathComponent().appendingPathComponent("sweep-pkg")
         process.arguments = arguments
         process.currentDirectoryURL = directory
-        process.environment = ["PATH": directory.path, "SWEEP_TEST_CALLS": calls.path].merging(environment) { _, value in value }
+        process.environment = ["PATH": directory.path, "SWEEP_TEST_CALLS": calls.path,
+                               "SWEEP_PKG_STATE_DIR": directory.appendingPathComponent("state").path,
+                               "SWEEP_PKG_REGISTRY_PATH": directory.appendingPathComponent("registry.json").path].merging(environment) { _, value in value }
 
         // Drain stdout while the child runs. A separate stderr file cannot fill a second pipe.
         let stdout = Pipe()

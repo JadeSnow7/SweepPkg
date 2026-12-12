@@ -21,7 +21,7 @@ private struct Distribution: Hashable {
     }
 }
 
-private struct PipSite: Sendable {
+struct PipSite: Sendable {
     let path: String
     private var directories = [Distribution: [String]]()
 
@@ -43,6 +43,17 @@ private struct PipSite: Sendable {
                 key = Distribution(String(stem[..<separator]), String(stem[stem.index(after: separator)...]))
             }
             directories[key, default: []].append(directory)
+        }
+    }
+
+    // Console-script names can differ from the distribution name. RECORD names the installed launchers.
+    func launcherPaths(name: String, version: String, commands: Set<String>) -> [String]? {
+        let matches = directories[Distribution(name, version)] ?? []
+        guard matches.count == 1, let record = try? String(contentsOfFile: matches[0] + "/RECORD", encoding: .utf8) else { return nil }
+        return recordPaths(record).compactMap { relative in
+            guard !relative.hasPrefix("/"), let basename = relative.split(separator: "/").last,
+                  commands.contains(String(basename)) else { return nil }
+            return canonicalPath(path + "/" + relative)
         }
     }
 
@@ -123,13 +134,20 @@ private func recordPaths(_ csv: String) -> [String] {
     return paths
 }
 
-private struct CargoInstalls: Decodable {
+struct CargoInstalls: Decodable {
     struct Entry: Decodable {
         let bins: [String]
     }
     let installs: [String: Entry]
 
-    var binsByPackage: [String: Set<String>] {
+    static func bins(at root: String) -> [String: Set<String>]? {
+        let file = URL(fileURLWithPath: root).appendingPathComponent(".crates2.json")
+        guard let data = try? Data(contentsOf: file),
+              let manifest = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+        return manifest.binsByPackage
+    }
+
+    private var binsByPackage: [String: Set<String>] {
         var result = [String: Set<String>]()
         for (key, entry) in installs {
             let fields = key.split(separator: " ", maxSplits: 2)
@@ -149,10 +167,7 @@ private struct DiskUsageCalculator: Sendable {
         for site in Set(sites) { pipSites[site] = PipSite(site) }
         let cargoRoots = results.filter { $0.providerID == "cargo" }.flatMap(\.environments).compactMap(\.rootPath)
         for root in Set(cargoRoots) {
-            let file = URL(fileURLWithPath: root).appendingPathComponent(".crates2.json")
-            if let data = try? Data(contentsOf: file), let manifest = try? JSONDecoder().decode(CargoInstalls.self, from: data) {
-                cargoBins[root] = manifest.binsByPackage
-            }
+            cargoBins[root] = CargoInstalls.bins(at: root)
         }
     }
 

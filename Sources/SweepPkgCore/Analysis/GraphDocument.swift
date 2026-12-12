@@ -151,7 +151,7 @@ public struct GraphDocument: Encodable, Sendable {
                              duplicate: duplicates.contains(node.id), size: measurements[node.id])
         }
         let names = Dictionary(results.map { ($0.providerID, $0.displayName) }, uniquingKeysWith: { first, _ in first })
-        let links = RuntimeClusterLinks.resolve(results: results, nodes: nodes)
+        let links = RuntimeClusterLinks.resolve(results: results, nodes: graph.nodes)
         self.init(mode: "live", nodes: nodes, edges: edges, names: names, runtimes: links, sizes: sizes,
                   duplicateCount: groups.count, warnings: warnings + (sizes?.warnings ?? []), generatedAt: generatedAt)
     }

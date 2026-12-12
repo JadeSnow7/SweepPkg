@@ -15,7 +15,7 @@ struct SweepPkgCLI: AsyncParsableCommand {
             """,
         version: SweepPkgVersion.current,
         subcommands: [
-            ProvidersCommand.self, ListCommand.self, SearchCommand.self, SnapshotCommand.self,
+            EnvCommand.self, LinkCommand.self, OpsCommand.self, ManifestCommand.self, ProvidersCommand.self, ListCommand.self, SearchCommand.self, SnapshotCommand.self,
             DepsCommand.self, DuplicatesCommand.self, DoctorCommand.self, SizeCommand.self,
             GraphCommand.self, MemoryCommand.self, WorktreesCommand.self,
             ArtifactsCommand.self, CachesCommand.self, DiskCommand.self, ReclaimCommand.self, CompletionCommand.self,
@@ -23,7 +23,7 @@ struct SweepPkgCLI: AsyncParsableCommand {
     )
 
     func run() async throws {
-        throw ValidationError("Missing subcommand. Choose providers, list, search, snapshot, deps, duplicates, doctor, size, graph, memory, worktrees, artifacts, caches, disk, reclaim, or completion. "
+        throw ValidationError("Missing subcommand. Choose env, link, ops, manifest, providers, list, search, snapshot, deps, duplicates, doctor, size, graph, memory, worktrees, artifacts, caches, disk, reclaim, or completion. "
             + "Run 'sweep-pkg --help' for usage.")
     }
 
@@ -35,6 +35,15 @@ struct SweepPkgCLI: AsyncParsableCommand {
             } else {
                 try command.run()
             }
+        } catch let code as ExitCode {
+            Foundation.exit(code.rawValue)
+        } catch let error as RegistryError {
+            CLIOutput.error(error.localizedDescription)
+            if case .invalidPath = error { Foundation.exit(2) }
+            Foundation.exit(1)
+        } catch let error as ManifestError {
+            CLIOutput.error(error.localizedDescription)
+            Foundation.exit(1)
         } catch let error as SnapshotError {
             let hint: String
             switch error {
